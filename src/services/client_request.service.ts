@@ -286,6 +286,83 @@ export const assignDriver = async (data: AssignDriverInput) => {
             });
         }
         if (!userCard) {
+            throw new AppError('No tienes una tarjeta seleccionada para realizar el pago.', 400);
+        }
+        try {
+            const paymentResult = await processCardPayment({
+                token: userCard.card_token,
+                paymentMethodId: userCard.brand.toLowerCase(),
+                transactionAmount: totalFare,
+                applicationFee: platformFee, 
+                payerEmail: clientRequest.client.email,
+                description: `Viaje DogU #${clientRequest.id}`
+            });
+            if (paymentResult.status !== 'approved') {
+                let rejectionReason = 'La tarjeta no pudo ser procesada.';
+
+                if (paymentResult.status_detail === 'cc_rejected_insufficient_amount') {
+                    rejectionReason = 'Saldo insuficiente en la tarjeta seleccionada.';
+                } else if (paymentResult.status_detail === 'cc_rejected_bad_filled_other') {
+                    rejectionReason = 'Datos de la tarjeta incorrectos.';
+                } else if (paymentResult.status_detail === 'cc_rejected_call_for_authorize') {
+                    rejectionReason = 'Debes autorizar la transacción con tu banco.';
+                }
+                throw new AppError(rejectionReason, 400);
+            }
+            paymentId = paymentResult.id?.toString() || null;
+            paymentStatus = 'PAID';
+        } catch (error: any) {
+            console.error("🚨 Error cobrando tarjeta en assignDriver:", error);
+            const errorMsg = error.message || 'Error procesando el cobro en la tarjeta';
+            throw new AppError(errorMsg, 400);
+        }
+    }
+    await prisma.clientRequests.update({
+        where: { id: data.id },
+        data: {
+            id_driver_assigned: data.id_driver_assigned,
+            id_card: data.id_card ?? null,
+            status: 'ACCEPTED',
+            fare_assigned: totalFare,
+            platform_fee: platformFee,
+            driver_earnings: driverEarnings,
+            payment_method: paymentMethod,
+            payment_status: paymentStatus,
+            payment_id: paymentId
+        }
+    });
+    return await getByClientRequest(data.id);
+};
+/* export const assignDriver = async (data: AssignDriverInput) => {
+    const clientRequest = await prisma.clientRequests.findUnique({
+        where: { id: data.id },
+        include: { client: true }
+    });
+    if (!clientRequest) {
+        throw new AppError(`La solicitud de viaje no existe`, 404);
+    }
+    const paymentMethod = data.payment_method || clientRequest.payment_method || 'CASH';
+    const totalFare = data.fare_assigned ?? clientRequest.fare_offered;
+    const commissionRate = 0.20;
+    const platformFee = totalFare * commissionRate;
+    const driverEarnings = totalFare * (1 - commissionRate);
+    let paymentId: string | null = null;
+    let paymentStatus: 'PENDING' | 'PAID' = 'PENDING';
+    if (paymentMethod === 'CARD') {
+        let userCard = null;
+        if (data.id_card) {
+            userCard = await prisma.userCard.findUnique({
+                where: { id: data.id_card }
+            });
+        }
+        if (!userCard) {
+            userCard = await prisma.userCard.findFirst({
+                where: { id_user: clientRequest.id_client, is_default: true }
+            }) || await prisma.userCard.findFirst({
+                where: { id_user: clientRequest.id_client }
+            });
+        }
+        if (!userCard) {
             throw new AppError('El cliente no tiene una tarjeta seleccionada o configurada para este pago.', 400);
         }
         try {
@@ -323,7 +400,7 @@ export const assignDriver = async (data: AssignDriverInput) => {
         }
     });
     return await getByClientRequest(data.id);
-};
+}; */
 export const updateStatus = async (data: UpdateClientRequestInput & { cancelled_by?: 'CLIENT' | 'DRIVER', cancellation_reason?: string }) => {
     const clientRequest = await prisma.clientRequests.findUnique({
         where: { id: data.id },
