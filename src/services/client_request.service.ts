@@ -293,26 +293,30 @@ export const assignDriver = async (data: AssignDriverInput) => {
                 token: userCard.card_token,
                 paymentMethodId: userCard.brand.toLowerCase(),
                 transactionAmount: totalFare,
-                applicationFee: platformFee, 
                 payerEmail: clientRequest.client.email,
                 description: `Viaje DogU #${clientRequest.id}`
             });
             if (paymentResult.status !== 'approved') {
                 let rejectionReason = 'La tarjeta no pudo ser procesada.';
-
                 if (paymentResult.status_detail === 'cc_rejected_insufficient_amount') {
                     rejectionReason = 'Saldo insuficiente en la tarjeta seleccionada.';
                 } else if (paymentResult.status_detail === 'cc_rejected_bad_filled_other') {
                     rejectionReason = 'Datos de la tarjeta incorrectos.';
                 } else if (paymentResult.status_detail === 'cc_rejected_call_for_authorize') {
                     rejectionReason = 'Debes autorizar la transacción con tu banco.';
+                } else if (paymentResult.status_detail === 'cc_rejected_card_disabled') {
+                    rejectionReason = 'La tarjeta se encuentra inhabilitada.';
                 }
+
                 throw new AppError(rejectionReason, 400);
             }
             paymentId = paymentResult.id?.toString() || null;
             paymentStatus = 'PAID';
         } catch (error: any) {
             console.error("🚨 Error cobrando tarjeta en assignDriver:", error);
+            if (error instanceof AppError) {
+                throw error;
+            }
             const errorMsg = error.message || 'Error procesando el cobro en la tarjeta';
             throw new AppError(errorMsg, 400);
         }

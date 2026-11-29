@@ -7,6 +7,58 @@ const payment = new Payment(client);
 interface CardPaymentInput {
   token: string;
   issuerId?: string;
+  paymentMethodId: String;
+  transactionAmount: number;
+  applicationFee?: number;
+  payerEmail: string;
+  description: string;
+}
+export const processCardPayment = async ({
+  token,
+  issuerId,
+  paymentMethodId,
+  transactionAmount,
+  payerEmail,
+  description
+}: CardPaymentInput) => {
+  try {
+    let mpPaymentMethodId = paymentMethodId.toLowerCase();
+    if (mpPaymentMethodId === 'mastercard') mpPaymentMethodId = 'master';
+    if (mpPaymentMethodId === 'card') mpPaymentMethodId = 'visa';
+
+    const bodyData: Record<string, any> = {
+      token,
+      payment_method_id: mpPaymentMethodId,
+      transaction_amount: transactionAmount,
+      description,
+      payer: {
+        email: payerEmail,
+      },
+    };
+
+    if (issuerId) {
+      bodyData.issuer_id = issuerId;
+    }
+    const response = await payment.create({
+      body: bodyData,
+    });
+    return response;
+  } catch (error: any) {
+    console.error('🚨 Error de API en Mercado Pago:', error?.cause || error);
+    const detailMessage = error?.cause?.[0]?.description || error?.message || 'No se pudo procesar la tarjeta';
+    throw new Error(detailMessage);
+  }
+};
+
+/* import { MercadoPagoConfig, Payment } from 'mercadopago';
+
+const client = new MercadoPagoConfig({ 
+  accessToken: process.env.MP_ACCESS_TOKEN || ''
+});
+const payment = new Payment(client);
+interface CardPaymentInput {
+  token: string;
+  issuerId?: string;
   paymentMethodId: string;
   transactionAmount: number;
   applicationFee?: number;
@@ -46,4 +98,4 @@ export const processCardPayment = async ({
     console.error('Error procesando pago con MP:', error);
     throw new Error('No se pudo procesar el pago');
   }
-};
+}; */
