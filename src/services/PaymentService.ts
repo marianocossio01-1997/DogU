@@ -1,13 +1,17 @@
 import { MercadoPagoConfig, Payment } from 'mercadopago';
 
+const mpAccessToken = process.env.MP_ACCESS_TOKEN || '';
+if (!mpAccessToken) {
+  console.error("🚨 ERROR CRÍTICO: MP_ACCESS_TOKEN no está definido o está vacío en el .env");
+}
 const client = new MercadoPagoConfig({ 
-  accessToken: process.env.MP_ACCESS_TOKEN || ''
+  accessToken: mpAccessToken 
 });
 const payment = new Payment(client);
 interface CardPaymentInput {
   token: string;
   issuerId?: string;
-  paymentMethodId: String;
+  paymentMethodId: string;
   transactionAmount: number;
   applicationFee?: number;
   payerEmail: string;
@@ -25,17 +29,15 @@ export const processCardPayment = async ({
     let mpPaymentMethodId = paymentMethodId.toLowerCase();
     if (mpPaymentMethodId === 'mastercard') mpPaymentMethodId = 'master';
     if (mpPaymentMethodId === 'card') mpPaymentMethodId = 'visa';
-
     const bodyData: Record<string, any> = {
       token,
       payment_method_id: mpPaymentMethodId,
-      transaction_amount: transactionAmount,
+      transaction_amount: Number(transactionAmount),
       description,
       payer: {
         email: payerEmail,
       },
     };
-
     if (issuerId) {
       bodyData.issuer_id = issuerId;
     }
@@ -44,11 +46,18 @@ export const processCardPayment = async ({
     });
     return response;
   } catch (error: any) {
-    console.error('🚨 Error de API en Mercado Pago:', error?.cause || error);
-    const detailMessage = error?.cause?.[0]?.description || error?.message || 'No se pudo procesar la tarjeta';
+    console.error('🚨 Error en API de Mercado Pago:', error?.cause || error);
+    const detailMessage = 
+      error?.cause?.[0]?.description || 
+      error?.message || 
+      'No se pudo procesar la tarjeta';
+
     throw new Error(detailMessage);
   }
 };
+
+
+
 
 /* import { MercadoPagoConfig, Payment } from 'mercadopago';
 
