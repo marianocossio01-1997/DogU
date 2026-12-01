@@ -22,7 +22,12 @@ export const processCardPayment = async ({
     if (!accessToken) {
       throw new Error("🚨 MP_ACCESS_TOKEN no está configurado en Railway.");
     }
-    const client = new MercadoPagoConfig({ accessToken });
+    const client = new MercadoPagoConfig({ 
+      accessToken: accessToken.trim(),
+      options: {
+        timeout: 5000
+      }
+    });
     const payment = new Payment(client);
     let mpPaymentMethodId = paymentMethodId.toLowerCase();
     if (mpPaymentMethodId === 'mastercard') mpPaymentMethodId = 'master';
