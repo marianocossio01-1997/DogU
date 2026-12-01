@@ -359,7 +359,7 @@ export const initializaSocket = (server: Httpserver) => {
                     });
                     if (!trip) throw new Error("El viaje no existe");
                     const fareToCalculate = trip.fare_assigned ?? trip.fare_offered ?? 0;
-                    const CANCELLATION_RATE = 0.15;
+                    const CANCELLATION_RATE = 0.17;
                     const cancellationFee = Number((fareToCalculate * CANCELLATION_RATE).toFixed(2));
                     const updatedTrip = await tx.clientRequests.update({
                         where: { id: idClientRequest },
@@ -388,7 +388,7 @@ export const initializaSocket = (server: Httpserver) => {
                                         id_client_request: trip.id,
                                         amount: cancellationFee,
                                         type: TransactionType.CANCELLATION_FEE,
-                                        description: `Compensación por cancelación del cliente (15% del viaje #${trip.id})`
+                                        description: `Compensación por cancelación del cliente (17% del viaje #${trip.id})`
                                     }
                                 });
                             } else if (cancelledBy === "DRIVER") {
@@ -403,7 +403,7 @@ export const initializaSocket = (server: Httpserver) => {
                                         id_client_request: trip.id,
                                         amount: -cancellationFee,
                                         type: TransactionType.CANCELLATION_FEE,
-                                        description: `Penalización por cancelación de viaje #${trip.id} (15%)`
+                                        description: `Penalización por cancelación de viaje #${trip.id} (17%)`
                                     }
                                 });
                             }
@@ -535,7 +535,8 @@ export const initializaSocket = (server: Httpserver) => {
                         where: { id: idClientRequest },
                         data: {
                             status: status,
-                            ...(data?.payment_status ? { payment_status: data.payment_status } : {})
+                            ...(data?.payment_status ? { payment_status: data.payment_status } : {
+                            })
                         }
                     });
                 }

@@ -266,7 +266,7 @@ export const assignDriver = async (data: AssignDriverInput) => {
     }
     const paymentMethod = data.payment_method || clientRequest.payment_method || 'CASH';
     const totalFare = data.fare_assigned ?? clientRequest.fare_offered;
-    const commissionRate = 0.20;
+    const commissionRate = 0.27;
     const platformFee = totalFare * commissionRate;
     const driverEarnings = totalFare * (1 - commissionRate);
     let paymentId: string | null = null;
@@ -353,7 +353,7 @@ export const updateStatus = async (data: UpdateClientRequestInput & { cancelled_
         const cancelledBy = data.cancelled_by || 'CLIENT';
         const cancellationReason = data.cancellation_reason || 'Cancelado por el usuario';
         const fareToCalculate = clientRequest.fare_assigned ?? clientRequest.fare_offered ?? 0;
-        const CANCELLATION_RATE = 0.15;
+        const CANCELLATION_RATE = 0.17;
         const cancellationFee = Number((fareToCalculate * CANCELLATION_RATE).toFixed(2));
         if (cancelledBy === 'CLIENT' && clientRequest.payment_method === 'CARD' && clientRequest.id_card) {
             const userCard = await prisma.userCard.findUnique({
@@ -552,8 +552,8 @@ export const getTimeAndDistance = async (
         });
     }
     const pricing = countryConfig?.pricing_configs?.[0] || {
-        base_fare_usd: 1.5,
-        km_value_usd: 0.5,
+        base_fare_usd: 0.5,
+        km_value_usd: 1.1,
         min_value_usd: 0.1,
         night_surge_rate: 0.15,
         rain_surge_rate: 0.25,

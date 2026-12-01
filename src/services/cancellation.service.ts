@@ -20,7 +20,7 @@ export const cancelTrip = async (data: CancelTripInput) => {
                 throw new AppError('No se puede cancelar un viaje que ya ha finalizado', 400);
             }
             const fareToCalculate = trip.fare_assigned ?? trip.fare_offered ?? 0;
-            const CANCELLATION_RATE = 0.15; 
+            const CANCELLATION_RATE = 0.17; 
             const cancellationFee = Number((fareToCalculate * CANCELLATION_RATE).toFixed(2));
             if (data.cancelled_by === 'CLIENT' && trip.payment_method === 'CARD' && trip.id_card) {
                 const userCard = await tx.userCard.findUnique({
@@ -66,7 +66,7 @@ export const cancelTrip = async (data: CancelTripInput) => {
                                 id_client_request: trip.id,
                                 amount: cancellationFee,
                                 type: 'CANCELLATION_FEE',
-                                description: `Compensación por cancelación de cliente (15% del viaje #${trip.id})`
+                                description: `Compensación por cancelación de cliente (17% del viaje #${trip.id})`
                             }
                         });
                     } else if (data.cancelled_by === 'DRIVER') {
@@ -80,7 +80,7 @@ export const cancelTrip = async (data: CancelTripInput) => {
                                 id_client_request: trip.id,
                                 amount: -cancellationFee,
                                 type: 'CANCELLATION_FEE',
-                                description: `Penalización por cancelación de viaje #${trip.id} (15%)`
+                                description: `Penalización por cancelación de viaje #${trip.id} (17%)`
                             }
                         });
                     }

@@ -67,7 +67,7 @@ export const processTripPayment = async (data: {
 }) => {
     try {
         const { id_client_request, id_driver, total_fare, payment_method } = data;
-        const commissionRate = 0.20;
+        const commissionRate = 0.27;
         const platformFee = total_fare * commissionRate;
         const driverEarnings = total_fare * (1 - commissionRate);
         const wallet = await getOrCreateWallet(id_driver);
