@@ -289,9 +289,13 @@ export const assignDriver = async (data: AssignDriverInput) => {
             throw new AppError('No tienes una tarjeta seleccionada para realizar el pago.', 400);
         }
         try {
+            let mpBrand = userCard.brand.toLowerCase();
+            if (mpBrand === 'mastercard') mpBrand = 'master';
+            if (mpBrand === 'card') mpBrand = 'visa';
+
             const paymentResult = await processCardPayment({
                 token: userCard.card_token,
-                paymentMethodId: userCard.brand.toLowerCase(),
+                paymentMethodId: mpBrand,
                 transactionAmount: totalFare,
                 payerEmail: clientRequest.client.email,
                 description: `Viaje DogU #${clientRequest.id}`
@@ -307,7 +311,6 @@ export const assignDriver = async (data: AssignDriverInput) => {
                 } else if (paymentResult.status_detail === 'cc_rejected_card_disabled') {
                     rejectionReason = 'La tarjeta se encuentra inhabilitada.';
                 }
-
                 throw new AppError(rejectionReason, 400);
             }
             paymentId = paymentResult.id?.toString() || null;
@@ -337,74 +340,6 @@ export const assignDriver = async (data: AssignDriverInput) => {
     });
     return await getByClientRequest(data.id);
 };
-/* export const assignDriver = async (data: AssignDriverInput) => {
-    const clientRequest = await prisma.clientRequests.findUnique({
-        where: { id: data.id },
-        include: { client: true }
-    });
-    if (!clientRequest) {
-        throw new AppError(`La solicitud de viaje no existe`, 404);
-    }
-    const paymentMethod = data.payment_method || clientRequest.payment_method || 'CASH';
-    const totalFare = data.fare_assigned ?? clientRequest.fare_offered;
-    const commissionRate = 0.20;
-    const platformFee = totalFare * commissionRate;
-    const driverEarnings = totalFare * (1 - commissionRate);
-    let paymentId: string | null = null;
-    let paymentStatus: 'PENDING' | 'PAID' = 'PENDING';
-    if (paymentMethod === 'CARD') {
-        let userCard = null;
-        if (data.id_card) {
-            userCard = await prisma.userCard.findUnique({
-                where: { id: data.id_card }
-            });
-        }
-        if (!userCard) {
-            userCard = await prisma.userCard.findFirst({
-                where: { id_user: clientRequest.id_client, is_default: true }
-            }) || await prisma.userCard.findFirst({
-                where: { id_user: clientRequest.id_client }
-            });
-        }
-        if (!userCard) {
-            throw new AppError('El cliente no tiene una tarjeta seleccionada o configurada para este pago.', 400);
-        }
-        try {
-            const paymentResult = await processCardPayment({
-                token: userCard.card_token,
-                paymentMethodId: userCard.brand.toLowerCase(),
-                transactionAmount: totalFare,
-                applicationFee: platformFee, 
-                payerEmail: clientRequest.client.email,
-                description: `Viaje DogU #${clientRequest.id}`
-            });
-
-            if (paymentResult.status !== 'approved') {
-                throw new AppError(`El pago fue rechazado por la entidad bancaria: ${paymentResult.status_detail}`, 400);
-            }
-            paymentId = paymentResult.id?.toString() || null;
-            paymentStatus = 'PAID';
-        } catch (error: any) {
-            console.error("🚨 Error cobrando con tarjeta en assignDriver:", error);
-            throw new AppError(error.message || 'Error procesando el cobro en la tarjeta del cliente', 400);
-        }
-    }
-    await prisma.clientRequests.update({
-        where: { id: data.id },
-        data: {
-            id_driver_assigned: data.id_driver_assigned,
-            id_card: data.id_card ?? null,
-            status: 'ACCEPTED',
-            fare_assigned: totalFare,
-            platform_fee: platformFee,
-            driver_earnings: driverEarnings,
-            payment_method: paymentMethod,
-            payment_status: paymentStatus,
-            payment_id: paymentId
-        }
-    });
-    return await getByClientRequest(data.id);
-}; */
 export const updateStatus = async (data: UpdateClientRequestInput & { cancelled_by?: 'CLIENT' | 'DRIVER', cancellation_reason?: string }) => {
     const clientRequest = await prisma.clientRequests.findUnique({
         where: { id: data.id },
