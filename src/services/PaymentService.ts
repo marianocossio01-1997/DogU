@@ -5,6 +5,7 @@ interface CardPaymentInput {
   issuerId?: string;
   paymentMethodId: string;
   transactionAmount: number;
+  installments?: number;
   applicationFee?: number;
   payerEmail: string;
   description: string;
@@ -14,6 +15,7 @@ export const processCardPayment = async ({
   issuerId,
   paymentMethodId,
   transactionAmount,
+  installments,
   payerEmail,
   description
 }: CardPaymentInput) => {
@@ -36,12 +38,12 @@ export const processCardPayment = async ({
       token,
       payment_method_id: mpPaymentMethodId,
       transaction_amount: Number(transactionAmount),
+      installments: installments ? Number(installments) : 1,
       description,
       payer: {
         email: payerEmail,
       },
     };
-
     if (issuerId) {
       bodyData.issuer_id = issuerId;
     }
@@ -56,7 +58,6 @@ export const processCardPayment = async ({
     throw new Error(detailMessage);
   }
 };
-
 
 
 /* import { MercadoPagoConfig, Payment } from 'mercadopago';
