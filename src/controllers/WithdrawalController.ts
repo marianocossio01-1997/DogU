@@ -24,9 +24,7 @@ export class WithdrawalController {
     try {
       const id_driver = Number(req.params.id_driver || (req as any).user?.id);
       const { amount, notes } = createWithdrawalSchema.parse(req.body);
-
       const result = await WithdrawalService.requestWithdrawal(id_driver, amount, notes);
-
       res.status(201).json({
         success: true,
         message: 'Solicitud de retiro procesada correctamente.',

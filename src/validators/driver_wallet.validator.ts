@@ -1,19 +1,16 @@
 import { z } from 'zod';
+import { TransactionType } from '@prisma/client';
 
-export const updateBankDetailsSchema = z.object({
-  bank_name: z.string().min(2, 'El nombre del banco es obligatorio'),
-  cbu_cvu: z.string().length(22, 'El CBU/CVU debe tener exactamente 22 dígitos').optional().or(z.literal('')),
-  alias: z.string().min(3, 'El alias debe tener al menos 3 caracteres').optional().or(z.literal('')),
-  account_holder_name: z.string().min(3, 'El nombre del titular es obligatorio'),
-  tax_id: z.string().min(7, 'El CUIT/CUIL/DNI no es válido'),
-}).refine((data) => (data.cbu_cvu && data.cbu_cvu.trim() !== '') || (data.alias && data.alias.trim() !== ''), {
-  message: 'Debes proporcionar al menos un CBU/CVU o un Alias para recibir transferencias',
-  path: ['cbu_cvu'],
+export const processTripPaymentSchema = z.object({
+    id_client_request: z.number().int().positive("El ID de la solicitud de viaje debe ser válido"),
+    id_driver: z.number().int().positive("El ID del conductor debe ser válido"),
+    total_fare: z.number().positive("La tarifa total debe ser mayor a 0"),
+    payment_method: z.enum(['CASH', 'CARD']),
 });
-export const createWithdrawalSchema = z.object({
-  amount: z.number().positive('El monto a retirar debe ser mayor a 0'),
-  notes: z.string().optional(),
+export const addTransactionSchema = z.object({
+    id_driver: z.number().int().positive("El ID del conductor debe ser válido"),
+    id_client_request: z.number().int().positive().optional(),
+    amount: z.number("El monto debe ser un número"),
+    type: z.nativeEnum(TransactionType),
+    description: z.string().min(1, "La descripción es requerida").max(255),
 });
-
-export type UpdateBankDetailsInput = z.infer<typeof updateBankDetailsSchema>;
-export type CreateWithdrawalInput = z.infer<typeof createWithdrawalSchema>;
