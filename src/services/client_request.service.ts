@@ -1,27 +1,24 @@
-import prisma from '../database/prismaClient.js';
-import { AppError } from '../utils/AppError.js';
-import axios from 'axios';
-import * as DriverWalletService from './driver_wallet.service.js';
-import { processCardPayment } from './PaymentService.js';
-import type {
-    AssignDriverInput,
-    CreateClientRequestInput,
-    UpdateClientRatingInput,
-    UpdateClientRequestInput,
-    UpdateDriverRatingInput
-} from '../validators/client_request.validator.js';
-import type { ClientRequestStatus } from '../generated/prisma/enums.js';
-import { getIO } from '../sockets/socketHandler.js';
-import { TransactionType } from '@prisma/client';
+import { Server, Socket } from "socket.io";
+import { Server as Httpserver } from "http";
+import { AppError } from "../utils/AppError.js";
+import prisma from "../database/prismaClient.js";
+import * as DriverWalletService from "../services/driver_wallet.service.js";
+import { TransactionType } from "@prisma/client";
 
-const normalizeBigInt = (obj: any) => JSON.parse(
-    JSON.stringify(obj, (_, value) => typeof value === 'bigint' ? Number(value) : value)
-);
-const parseJsonIfNeeded = (val: any) => {
-    if (typeof val === 'string') {
-        try { return JSON.parse(val); } catch { return val; }
-    }
-    return val;
+let io: Server;
+const activeDriversMap = new Map<number, { id: number; lat: number; lng: number; updatedAt: number }>();
+const socketToDriverMap = new Map<string, number>();
+const getDistanceInKm = (lat1: number, lon1: number, lat2: number, lon2: number): number => {
+    const R = 6371; 
+    const dLat = (lat2 - lat1) * (Math.PI / 180);
+    const dLon = (lon2 - lon1) * (Math.PI / 180);
+    const a =
+        Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+        Math.cos(lat1 * (Math.PI / 180)) *
+        Math.cos(lat2 * (Math.PI / 180)) *
+        Math.sin(dLon / 2) * Math.sin(dLon / 2);
+    const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+    return R * c;
 };
 const formatImageUrl = (imagePath: string | null | undefined): string | null => {
     if (!imagePath || typeof imagePath !== 'string') return null;
@@ -30,832 +27,585 @@ const formatImageUrl = (imagePath: string | null | undefined): string | null => 
     if (cleanPath.startsWith('http://') || cleanPath.startsWith('https://')) {
         return cleanPath;
     }
-    const baseUrl = process.env.BASE_URL || process.env.SERVER_URL;
+    const baseUrl = process.env.BASE_URL || process.env.SERVER_URL || `http://${process.env.HOST || '192.168.1.10'}:${process.env.PORT || '3000'}`;
     const pathWithSlash = cleanPath.startsWith('/') ? cleanPath : `/${cleanPath}`;
-    if (baseUrl) {
-        const cleanBase = baseUrl.endsWith('/') ? baseUrl.slice(0, -1) : baseUrl;
-        return `${cleanBase}${pathWithSlash}`;
-    }
-    return pathWithSlash;
+    const cleanBase = baseUrl.endsWith('/') ? baseUrl.slice(0, -1) : baseUrl;
+    return `${cleanBase}${pathWithSlash}`;
 };
-const getCountryCodeFromCoordinates = async (lat: number, lng: number, apiKey: string): Promise<string | null> => {
-    try {
-        if (!lat || !lng || isNaN(lat) || isNaN(lng)) {
-            console.error("🚨 Coordenadas inválidas recibidas en Reverse Geocoding:", { lat, lng });
-            return null;
+export const initializaSocket = (server: Httpserver) => {
+    io = new Server(server, {
+        cors: {
+            origin: "*",
+            methods: ["GET", "POST"]
         }
-        const url = `https://maps.googleapis.com/maps/api/geocode/json?latlng=${lat},${lng}&key=${apiKey}&language=en`;
-        const response = await axios.get(url);
-        if (response.data?.status === 'OK' && response.data.results?.length > 0) {
-            for (const result of response.data.results) {
-                if (!result.address_components) continue;
-                const countryComponent = result.address_components.find((c: any) =>
-                    c.types && c.types.includes('country')
+    });
+    io.on("connection", (socket: Socket) => {
+        console.log("🟢 Cliente/Conductor conectado a Socket.io:", socket.id);
+        socket.on("message", (data: any) => {
+            console.log("Mensaje recibido:", data);
+            io.emit("new_message", "Saludos desde el servidor");
+        });
+        socket.on("send_message", async (data: any) => {
+            try {
+                const idClientRequest = data?.id_client_request || data?.idClientRequest;
+                const idSender = data?.id_sender || data?.idSender;
+                const idReceiver = data?.id_receiver || data?.idReceiver;
+                const message = data?.message;
+                if (!idClientRequest || !idSender || !idReceiver || !message) {
+                    console.warn("⚠️ Evento 'send_message' incompleto recibido:", data);
+                    return;
+                }
+                const payload = {
+                    id_client_request: Number(idClientRequest),
+                    id_sender: Number(idSender),
+                    id_receiver: Number(idReceiver),
+                    message: message,
+                    created_at: new Date().toISOString()
+                };
+                const channel = `message_received/${idClientRequest}`;
+                console.log(`💬 Retransmitiendo mensaje a '${channel}':`, message);
+                io.emit(channel, payload);
+
+                await prisma.chatMessage.create({
+                    data: {
+                        id_client_request: Number(idClientRequest),
+                        id_sender: Number(idSender),
+                        id_receiver: Number(idReceiver),
+                        message: message,
+                    }
+                });
+            } catch (error) {
+                console.error("🚨 Error al procesar y guardar 'send_message':", error);
+            }
+        });
+        socket.on("change_driver_position", (data: any) => {
+            const driverId = Number(data?.id || data?.id_driver);
+            const lat = Number(data?.lat);
+            const lng = Number(data?.lng);
+            if (driverId && !isNaN(lat) && !isNaN(lng)) {
+                socketToDriverMap.set(socket.id, driverId);
+                activeDriversMap.set(driverId, {
+                    id: driverId,
+                    lat: lat,
+                    lng: lng,
+                    updatedAt: Date.now()
+                });
+                const position = {
+                    "id_socket": socket.id,
+                    "id": driverId,
+                    "id_driver": driverId,
+                    "lat": lat,
+                    "lng": lng,
+                };
+                io.emit("new_driver_position", position);
+            }
+        });
+        socket.on("get_nearby_drivers", async (data: any) => {
+            try {
+                const driversFromMemory = Array.from(activeDriversMap.values()).filter(
+                    d => Date.now() - d.updatedAt < 10 * 60 * 1000
                 );
-                if (countryComponent?.short_name) {
-                    return countryComponent.short_name.toUpperCase();
+                if (driversFromMemory.length > 0) {
+                    socket.emit("nearby_drivers", driversFromMemory);
+                    return;
                 }
-            }
-        }
-    } catch (error: any) {
-        console.error(" Error llamando a la API de Reverse Geocoding:", error?.message || error);
-    }
-    return null;
-};
-export const createClientRequest = async (data: CreateClientRequestInput & { pet_count?: number, is_night_fare?: boolean, is_rain_fare?: boolean }) => {
-    try {
-        const petCount = data.pet_count ?? 1;
-        const isNight = data.is_night_fare ?? false;
-        const isRain = data.is_rain_fare ?? false;
-        const requestId = await prisma.$transaction(async (tx: any) => {
-            await tx.$executeRaw`
-                INSERT INTO client_requests(
-                    id_client,
-                    fare_offered,
-                    pet_count,
-                    is_night_fare,
-                    is_rain_fare,
-                    pickup_position,
-                    destination_position,
-                    pickup_description,
-                    destination_description,
-                    status,
-                    created_at,
-                    updated_at
-                )
-                VALUES (
-                    ${data.id_client},
-                    ${data.fare_offered},
-                    ${petCount},
-                    ${isNight},
-                    ${isRain},
-                    ST_GeomFromText(CONCAT('POINT(', ${data.pickup_lng}, ' ', ${data.pickup_lat}, ')'), 4326),
-                    ST_GeomFromText(CONCAT('POINT(', ${data.destination_lng}, ' ', ${data.destination_lat}, ')'), 4326),
-                    ${data.pickup_description},
-                    ${data.destination_description},
-                    'CREATED',
-                    NOW(),
-                    NOW()
-                )
-            `;
-            const [row] = await tx.$queryRaw<{ id: bigint }[]>`
-                SELECT LAST_INSERT_ID() AS id
-            `;
-            return row?.id ? Number(row?.id) : null;
-        });
-
-        if (!requestId) {
-            throw new AppError('No se pudo obtener el ID de la solicitud creada', 500);
-        }
-        return await getByClientRequestCreated(requestId);
-    } catch (e) {
-        throw new AppError(`Error al crear la solicitud de viaje: ${e}`, 500);
-    }
-};
-export const getByClientRequestCreated = async (id: number) => {
-    const rawData = await prisma.$queryRaw<any[]>`
-        SELECT
-            CR.id,
-            CR.id_client,
-            CR.fare_offered,
-            CR.fare_assigned,
-            CR.platform_fee,
-            CR.driver_earnings,
-            CR.pet_count,
-            CR.is_night_fare,
-            CR.is_rain_fare,
-            CR.payment_method,
-            CR.payment_status,
-            CR.pickup_description,
-            CR.destination_description,
-            CR.status,
-            CR.cancelled_by,
-            CR.cancellation_reason,
-            CR.cancellation_fee,
-            CR.updated_at,
-            JSON_OBJECT(
-                'x', ST_Y(pickup_position),
-                'y', ST_X(pickup_position)
-            ) AS pickup_position,
-            JSON_OBJECT(
-                'x', ST_Y(destination_position),
-                'y', ST_X(destination_position)
-            ) AS destination_position,
-            JSON_OBJECT(
-                'id', U.id,
-                'fullname', U.fullname,
-                'phone', U.phone,
-                'image', U.image
-            ) AS client
-        FROM
-            client_requests AS CR
-        INNER JOIN
-            users AS U
-        ON
-            U.id = CR.id_client
-        WHERE
-            CR.id = ${id}
-    `;
-    if (!rawData.length) return null;
-    const item = rawData[0];
-    const clientObj = parseJsonIfNeeded(item.client) || {};
-    const formatted = {
-        ...item,
-        pickup_position: parseJsonIfNeeded(item.pickup_position),
-        destination_position: parseJsonIfNeeded(item.destination_position),
-        client: {
-            ...clientObj,
-            image: formatImageUrl(clientObj.image)
-        },
-    };
-    return normalizeBigInt(formatted);
-};
-export const getByClientRequest = async (id: number) => {
-    const rawData = await prisma.$queryRaw<any[]>`
-        SELECT
-            CR.id,
-            CR.id_client,
-            CR.id_driver_assigned,
-            CR.fare_offered,
-            CR.fare_assigned,
-            CR.platform_fee,
-            CR.driver_earnings,
-            CR.pet_count,
-            CR.is_night_fare,
-            CR.is_rain_fare,
-            CR.payment_method,
-            CR.payment_status,
-            CR.pickup_description,
-            CR.destination_description,
-            CR.status,
-            CR.cancelled_by,
-            CR.cancellation_reason,
-            CR.cancellation_fee,
-            CR.updated_at,
-            CR.client_rating,
-            CR.driver_rating,
-            JSON_OBJECT(
-                'x', ST_Y(pickup_position),
-                'y', ST_X(pickup_position)
-            ) AS pickup_position,
-            JSON_OBJECT(
-                'x', ST_Y(destination_position),
-                'y', ST_X(destination_position)
-            ) AS destination_position,
-            JSON_OBJECT(
-                'id', U.id,
-                'fullname', U.fullname,
-                'phone', U.phone,
-                'image', U.image
-            ) AS client,
-            JSON_OBJECT(
-                'id', D.id,
-                'fullname', D.fullname,
-                'phone', D.phone,
-                'image', D.image
-            ) AS driver,
-            JSON_OBJECT(
-                'brand', DCI.brand,
-                'color', DCI.color,
-                'plate', DCI.plate
-            ) AS car
-        FROM
-            client_requests AS CR
-        INNER JOIN
-            users AS U
-        ON
-            U.id = CR.id_client
-        LEFT JOIN
-            users AS D
-        ON
-            D.id = CR.id_driver_assigned
-        LEFT JOIN
-            driver_car_info AS DCI
-        ON
-            DCI.id_driver = CR.id_driver_assigned
-        WHERE
-            CR.id = ${id}
-    `;
-    if (!rawData.length) return null;
-    const item = rawData[0];
-    const clientObj = parseJsonIfNeeded(item.client) || {};
-    const driverObj = parseJsonIfNeeded(item.driver) || {};
-    const formatted = {
-        ...item,
-        pickup_position: parseJsonIfNeeded(item.pickup_position),
-        destination_position: parseJsonIfNeeded(item.destination_position),
-        car: parseJsonIfNeeded(item.car),
-        client: {
-            ...clientObj,
-            image: formatImageUrl(clientObj.image)
-        },
-        driver: {
-            ...driverObj,
-            image: formatImageUrl(driverObj.image)
-        },
-    };
-    return normalizeBigInt(formatted);
-};
-export const assignDriver = async (data: AssignDriverInput) => {
-    const clientRequest = await prisma.clientRequests.findUnique({
-        where: { id: data.id },
-        include: { client: true }
-    });
-    if (!clientRequest) {
-        throw new AppError(`La solicitud de viaje no existe`, 404);
-    }
-    const paymentMethod = data.payment_method || clientRequest.payment_method || 'CASH';
-    const totalFare = data.fare_assigned ?? clientRequest.fare_offered;
-    const commissionRate = 0.27;
-    const platformFee = totalFare * commissionRate;
-    const driverEarnings = totalFare * (1 - commissionRate);
-    let paymentId: string | null = null;
-    let paymentStatus: 'PENDING' | 'PAID' = 'PENDING';
-    if (paymentMethod === 'CARD') {
-        let userCard = null;
-        if (data.id_card) {
-            userCard = await prisma.userCard.findUnique({
-                where: { id: data.id_card }
-            });
-        }
-        if (!userCard) {
-            userCard = await prisma.userCard.findFirst({
-                where: { id_user: clientRequest.id_client, is_default: true }
-            }) || await prisma.userCard.findFirst({
-                where: { id_user: clientRequest.id_client }
-            });
-        }
-        if (!userCard) {
-            throw new AppError('No tienes una tarjeta seleccionada para realizar el pago.', 400);
-        }
-        try {
-            let mpBrand = userCard.brand.toLowerCase();
-            if (mpBrand === 'mastercard') mpBrand = 'master';
-            if (mpBrand === 'card') mpBrand = 'visa';
-
-            const paymentResult = await processCardPayment({
-                token: userCard.card_token,
-                paymentMethodId: mpBrand,
-                transactionAmount: totalFare,
-                payerEmail: clientRequest.client.email,
-                description: `Viaje DogU #${clientRequest.id}`
-            });
-            if (paymentResult.status !== 'approved') {
-                let rejectionReason = 'La tarjeta no pudo ser procesada.';
-                if (paymentResult.status_detail === 'cc_rejected_insufficient_amount') {
-                    rejectionReason = 'Saldo insuficiente en la tarjeta seleccionada.';
-                } else if (paymentResult.status_detail === 'cc_rejected_bad_filled_other') {
-                    rejectionReason = 'Datos de la tarjeta incorrectos.';
-                } else if (paymentResult.status_detail === 'cc_rejected_call_for_authorize') {
-                    rejectionReason = 'Debes autorizar la transacción con tu banco.';
-                } else if (paymentResult.status_detail === 'cc_rejected_card_disabled') {
-                    rejectionReason = 'La tarjeta se encuentra inhabilitada.';
-                }
-                throw new AppError(rejectionReason, 400);
-            }
-            paymentId = paymentResult.id?.toString() || null;
-            paymentStatus = 'PAID';
-        } catch (error: any) {
-            console.error("🚨 Error cobrando tarjeta en assignDriver:", error);
-            if (error instanceof AppError) {
-                throw error;
-            }
-            const errorMsg = error.message || 'Error procesando el cobro en la tarjeta';
-            throw new AppError(errorMsg, 400);
-        }
-    }
-    await prisma.clientRequests.update({
-        where: { id: data.id },
-        data: {
-            id_driver_assigned: data.id_driver_assigned,
-            id_card: data.id_card ?? null,
-            status: 'ACCEPTED',
-            fare_assigned: totalFare,
-            platform_fee: platformFee,
-            driver_earnings: driverEarnings,
-            payment_method: paymentMethod,
-            payment_status: paymentStatus,
-            payment_id: paymentId
-        }
-    });
-    return await getByClientRequest(data.id);
-};
-export const updateStatus = async (data: UpdateClientRequestInput & { cancelled_by?: 'CLIENT' | 'DRIVER', cancellation_reason?: string }) => {
-    const clientRequest = await prisma.clientRequests.findUnique({
-        where: { id: data.id },
-        include: { client: true }
-    });
-    if (!clientRequest) {
-        throw new AppError(`La solicitud de viaje no existe`, 404);
-    }
-    const newStatus = data.status as ClientRequestStatus;
-    if (newStatus === 'CANCELLED') {
-        const cancelledBy = data.cancelled_by || 'CLIENT';
-        const cancellationReason = data.cancellation_reason || 'Cancelado por el usuario';
-        const fareToCalculate = clientRequest.fare_assigned ?? clientRequest.fare_offered ?? 0;
-        const CANCELLATION_RATE = 0.17;
-        const cancellationFee = Number((fareToCalculate * CANCELLATION_RATE).toFixed(2));
-        if (cancelledBy === 'CLIENT' && clientRequest.payment_method === 'CARD' && clientRequest.id_card) {
-            const userCard = await prisma.userCard.findUnique({
-                where: { id: clientRequest.id_card }
-            });
-            if (userCard) {
-                try {
-                    await processCardPayment({
-                        token: userCard.card_token,
-                        paymentMethodId: userCard.brand.toLowerCase(),
-                        transactionAmount: cancellationFee,
-                        applicationFee: cancellationFee,
-                        payerEmail: clientRequest.client.email,
-                        description: `Cargo por cancelación de viaje DogU #${clientRequest.id}`
-                    });
-                } catch (paymentErr) {
-                    console.error("⚠️ No se pudo cobrar la tarifa de cancelación a la tarjeta:", paymentErr);
-                }
-            }
-        }
-        const updatedClientRequest = await prisma.clientRequests.update({
-            where: { id: data.id },
-            data: {
-                status: 'CANCELLED',
-                cancelled_by: cancelledBy,
-                cancellation_reason: cancellationReason,
-                cancellation_fee: cancellationFee
+                const dbDrivers = await prisma.driverPosition.findMany({
+                    take: 15
+                });
+                const formattedDrivers = dbDrivers.map((d: any) => ({
+                    id: d.id_driver || d.id,
+                    id_driver: d.id_driver || d.id,
+                    lat: Number(d.lat),
+                    lng: Number(d.lng)
+                }));
+                socket.emit("nearby_drivers", formattedDrivers);
+            } catch (error) {
+                console.error("🚨 Error al procesar 'get_nearby_drivers':", error);
+                socket.emit("nearby_drivers", []);
             }
         });
-        if (clientRequest.id_driver_assigned) {
-            const driverWallet = await prisma.driverWallet.findUnique({
-                where: { id_driver: clientRequest.id_driver_assigned }
-            });
-            if (driverWallet) {
-                let newBalance = driverWallet.balance;
-                if (cancelledBy === 'CLIENT') {
-                    const wallet = await prisma.driverWallet.update({
-                        where: { id_driver: clientRequest.id_driver_assigned },
-                        data: { balance: { increment: cancellationFee } }
+        socket.on("new_client_request", async (data: any) => {
+            try {
+                const idRequest = data?.id_client_request || data?.id;
+                const idClient = data?.id_client || data?.client?.id || data?.idClient;
+                let clientObj = data?.client || {};
+                if (idClient) {
+                    try {
+                        const userDb = await prisma.user.findUnique({
+                            where: { id: Number(idClient) },
+                            select: {
+                                id: true,
+                                fullname: true,
+                                email: true,
+                                phone: true,
+                                image: true,
+                            }
+                        });
+                        if (userDb) {
+                            clientObj = { ...clientObj, ...userDb };
+                        }
+                    } catch (dbError) {
+                        console.warn("⚠️ No se pudo consultar prisma.user directamente:", dbError);
+                    }
+                }
+                const incomingImage = data?.client?.image || data?.client_image || data?.image || "";
+                const rawImage = (incomingImage && incomingImage.startsWith('http')) 
+                ? incomingImage 
+                : (clientObj?.image || incomingImage || "");
+                const finalImageUrl = formatImageUrl(rawImage) || rawImage || "";
+                const updatedClient = {
+                    id: Number(idClient),
+                    fullname: clientObj?.fullname || clientObj?.name || data?.fullname || 'Cliente',
+                    phone: clientObj?.phone || data?.phone || '',
+                    image: finalImageUrl,
+                    client_image: finalImageUrl,
+                    clientImage: finalImageUrl,
+                    user_image: finalImageUrl
+                };
+                const pickupLat = Number(
+                    data?.pickup_lat ??
+                    data?.pickupLat ??
+                    data?.pickup_position?.lat ??
+                    data?.pickup_position?.x ??
+                    0.0
+                );
+                const pickupLng = Number(
+                    data?.pickup_lng ??
+                    data?.pickupLng ??
+                    data?.pickup_position?.lng ??
+                    data?.pickup_position?.y ??
+                    0.0
+                );
+                const destLat = Number(
+                    data?.destination_lat ??
+                    data?.destinationLat ??
+                    data?.destination_position?.lat ??
+                    data?.destination_position?.x ??
+                    0.0
+                );
+                const destLng = Number(
+                    data?.destination_lng ??
+                    data?.destinationLng ??
+                    data?.destination_position?.lng ??
+                    data?.destination_position?.y ??
+                    0.0
+                );
+                const clientRequest = {
+                    ...data,
+                    "id": Number(idRequest),
+                    "id_socket": socket.id,
+                    "id_client_request": Number(idRequest),
+                    "id_client": Number(idClient),
+                    "pet_count": Number(data?.pet_count ?? data?.petCount ?? 1),
+                    "is_night_fare": Boolean(data?.is_night_fare ?? data?.isNightFare ?? false),
+                    "is_rain_fare": Boolean(data?.is_rain_fare ?? data?.isRainFare ?? false),
+                    "client": updatedClient,
+                    "client_image": finalImageUrl,
+                    "clientImage": finalImageUrl,
+                    "user_image": finalImageUrl,
+                    "payment_method": data?.payment_method || "CASH",
+                    "payment_status": data?.payment_status || "PENDING",
+                    "payment_id": data?.payment_id || null,
+                    "pickupLat": pickupLat,
+                    "pickupLng": pickupLng,
+                    "pickup_lat": pickupLat,
+                    "pickup_lng": pickupLng,
+                    "destinationLat": destLat,
+                    "destinationLng": destLng,
+                    "destination_lat": destLat,
+                    "destination_lng": destLng,
+                    "pickup_position": { x: pickupLat, y: pickupLng, lat: pickupLat, lng: pickupLng },
+                    "destination_position": { x: destLat, y: destLng, lat: destLat, lng: destLng }
+                };
+                console.log(`📍 Solicitud viaje #${idRequest} emitida por cliente #${idClient} (Mascotas: ${clientRequest.pet_count}, Noche: ${clientRequest.is_night_fare}, Lluvia: ${clientRequest.is_rain_fare})`);
+                if (!isNaN(pickupLat) && !isNaN(pickupLng) && pickupLat !== 0.0 && pickupLng !== 0.0) {
+                    let notifiedCount = 0;
+                    for (const [socketId, driverId] of socketToDriverMap.entries()) {
+                        const driverPos = activeDriversMap.get(driverId);
+                        if (driverPos && (Date.now() - driverPos.updatedAt < 15 * 60 * 1000)) {
+                            const distanceKm = getDistanceInKm(pickupLat, pickupLng, driverPos.lat, driverPos.lng);
+                            console.log(`📏 Distancia al conductor #${driverId}: ${distanceKm.toFixed(2)} km`);
+                            if (distanceKm <= 7.0) {
+                                io.to(socketId).emit("created_client_request", clientRequest);
+                                notifiedCount++;
+                            }
+                        }
+                    }
+                    console.log(`📡 'created_client_request' emitida a ${notifiedCount} conductores dentro del rango.`);
+                } else {
+                    console.warn("⚠️ Coordenadas no válidas (0.0). Realizando emisión global.");
+                    io.emit("created_client_request", clientRequest);
+                }
+            } catch (error) {
+                console.error("🚨 Error grave al procesar 'new_client_request':", error);
+                io.emit("created_client_request", {
+                    "id_socket": socket.id,
+                    "id_client_request": data?.id_client_request || data?.id,
+                    ...data
+                });
+            }
+        });
+        socket.on("resend_client_request", async (data: any) => {
+            try {
+                const idClientRequest = Number(data?.id_client_request || data?.idClientRequest || data?.id);
+                if (!idClientRequest) {
+                    console.warn("⚠️ 'resend_client_request' recibido sin id_client_request válido:", data);
+                    return;
+                }
+                console.log(`🔄 Reenviando solicitud de viaje #${idClientRequest} a los conductores...`);
+                const requestDb = await prisma.clientRequests.findUnique({
+                    where: { id: idClientRequest }
+                });
+                if (requestDb) {
+                    const reqAny = requestDb as any;
+                    const idClient = reqAny?.id_client || reqAny?.idClient;
+                    let clientData: any = null;
+                    if (idClient) {
+                        try {
+                            clientData = await prisma.user.findUnique({
+                                where: { id: Number(idClient) },
+                                select: {
+                                    id: true,
+                                    fullname: true,
+                                    email: true,
+                                    phone: true,
+                                    image: true
+                                }
+                            });
+                        } catch (uErr) {
+                            console.warn("⚠️ Error al buscar usuario del viaje:", uErr);
+                        }
+                    }
+                    const finalImageUrl = formatImageUrl(clientData?.image);
+                    const pickupLat = Number(
+                        reqAny?.pickup_lat ??
+                        reqAny?.pickupLat ??
+                        reqAny?.pickup_position?.x ??
+                        reqAny?.pickup_position?.lat ??
+                        data?.pickup_lat ??
+                        data?.pickupLat ?? 0.0
+                    );
+                    const pickupLng = Number(
+                        reqAny?.pickup_lng ??
+                        reqAny?.pickupLng ??
+                        reqAny?.pickup_position?.y ??
+                        reqAny?.pickup_position?.lng ??
+                        data?.pickup_lng ??
+                        data?.pickupLng ?? 0.0
+                    );
+                    const payload = {
+                        ...requestDb,
+                        id: requestDb.id,
+                        id_client_request: requestDb.id,
+                        id_socket: socket.id,
+                        pet_count: Number(reqAny?.pet_count ?? 1),
+                        is_night_fare: Boolean(reqAny?.is_night_fare ?? false),
+                        is_rain_fare: Boolean(reqAny?.is_rain_fare ?? false),
+                        client: clientData ? {
+                            ...clientData,
+                            image: finalImageUrl
+                        } : {},
+                        client_image: finalImageUrl || "",
+                        payment_method: reqAny?.payment_method || "CASH",
+                        payment_status: reqAny?.payment_status || "PENDING",
+                        payment_id: reqAny?.payment_id || null,
+                        pickupLat: pickupLat,
+                        pickupLng: pickupLng,
+                        pickup_lat: pickupLat,
+                        pickup_lng: pickupLng,
+                        pickup_position: reqAny?.pickup_position || { x: pickupLat, y: pickupLng, lat: pickupLat, lng: pickupLng }
+                    };
+                    if (!isNaN(pickupLat) && !isNaN(pickupLng) && pickupLat !== 0.0 && pickupLng !== 0.0) {
+                        let notifiedCount = 0;
+                        for (const [socketId, driverId] of socketToDriverMap.entries()) {
+                            const driverPos = activeDriversMap.get(driverId);
+                            if (driverPos && (Date.now() - driverPos.updatedAt < 15 * 60 * 1000)) {
+                                const distanceKm = getDistanceInKm(pickupLat, pickupLng, driverPos.lat, driverPos.lng);
+                                if (distanceKm <= 7.0) {
+                                    io.to(socketId).emit("created_client_request", payload);
+                                    notifiedCount++;
+                                }
+                            }
+                        }
+                        console.log(`📡 'resend_client_request' emitida a ${notifiedCount} conductores.`);
+                    } else {
+                        io.emit("created_client_request", payload);
+                    }
+                } else {
+                    io.emit("created_client_request", {
+                        id_socket: socket.id,
+                        id_client_request: idClientRequest,
+                        id: idClientRequest,
+                        ...data
                     });
-                    newBalance = wallet.balance;
-                    await prisma.walletTransaction.create({
+                }
+            } catch (error) {
+                console.error("🚨 Error al procesar 'resend_client_request':", error);
+            }
+        });
+        socket.on("cancel_client_request", async (data: any) => {
+            try {
+                const idClientRequest = Number(data?.id_client_request || data?.idClientRequest || data?.id);
+                const cancelledBy: "CLIENT" | "DRIVER" = data?.cancelled_by || data?.cancelledBy || "CLIENT";
+                const cancellationReason = data?.cancellation_reason || data?.cancellationReason || "Cancelado desde la aplicación";
+                if (!idClientRequest) {
+                    console.warn("⚠️ Evento 'cancel_client_request' recibido sin id_client_request válido");
+                    return;
+                }
+                console.log(`❌ Cancelando viaje #${idClientRequest} por ${cancelledBy}...`);
+                const result = await prisma.$transaction(async (tx) => {
+                    const trip = await tx.clientRequests.findUnique({
+                        where: { id: idClientRequest }
+                    });
+                    if (!trip) throw new Error("El viaje no existe");
+                    const fareToCalculate = trip.fare_assigned ?? trip.fare_offered ?? 0;
+                    const CANCELLATION_RATE = 0.17;
+                    const cancellationFee = Number((fareToCalculate * CANCELLATION_RATE).toFixed(2));
+                    const updatedTrip = await tx.clientRequests.update({
+                        where: { id: idClientRequest },
                         data: {
-                            id_driver_wallet: clientRequest.id_driver_assigned,
-                            id_client_request: clientRequest.id,
-                            amount: cancellationFee,
-                            type: TransactionType.CANCELLATION_FEE,
-                            description: `Compensación por cancelación de cliente (15% del viaje #${clientRequest.id})`
+                            status: "CANCELLED",
+                            cancelled_by: cancelledBy,
+                            cancellation_reason: cancellationReason,
+                            cancellation_fee: cancellationFee
                         }
                     });
-                } else if (cancelledBy === 'DRIVER') {
-                    const wallet = await prisma.driverWallet.update({
-                        where: { id_driver: clientRequest.id_driver_assigned },
-                        data: { balance: { decrement: cancellationFee } }
-                    });
-                    newBalance = wallet.balance;
-                    await prisma.walletTransaction.create({
-                        data: {
-                            id_driver_wallet: clientRequest.id_driver_assigned,
-                            id_client_request: clientRequest.id,
-                            amount: -cancellationFee,
-                            type: TransactionType.CANCELLATION_FEE,
-                            description: `Penalización por cancelación de viaje #${clientRequest.id} (15%)`
+                    let newDriverWalletBalance: number | null = null;
+                    if (trip.id_driver_assigned) {
+                        const driverWallet = await tx.driverWallet.findUnique({
+                            where: { id_driver: trip.id_driver_assigned }
+                        });
+                        if (driverWallet) {
+                            if (cancelledBy === "CLIENT") {
+                                const updatedWallet = await tx.driverWallet.update({
+                                    where: { id_driver: trip.id_driver_assigned },
+                                    data: { balance: { increment: cancellationFee } }
+                                });
+                                newDriverWalletBalance = updatedWallet.balance;
+                                await tx.walletTransaction.create({
+                                    data: {
+                                        id_driver_wallet: trip.id_driver_assigned,
+                                        id_client_request: trip.id,
+                                        amount: cancellationFee,
+                                        type: TransactionType.CANCELLATION_FEE,
+                                        description: `Compensación por cancelación del cliente (17% del viaje #${trip.id})`
+                                    }
+                                });
+                            } else if (cancelledBy === "DRIVER") {
+                                const updatedWallet = await tx.driverWallet.update({
+                                    where: { id_driver: trip.id_driver_assigned },
+                                    data: { balance: { decrement: cancellationFee } }
+                                });
+                                newDriverWalletBalance = updatedWallet.balance;
+                                await tx.walletTransaction.create({
+                                    data: {
+                                        id_driver_wallet: trip.id_driver_assigned,
+                                        id_client_request: trip.id,
+                                        amount: -cancellationFee,
+                                        type: TransactionType.CANCELLATION_FEE,
+                                        description: `Penalización por cancelación de viaje #${trip.id} (17%)`
+                                    }
+                                });
+                            }
                         }
+                    }
+                    return { updatedTrip, cancellationFee, newDriverWalletBalance, idDriverAssigned: trip.id_driver_assigned };
+                });
+                const cancelPayload = {
+                    id_client_request: idClientRequest,
+                    id: idClientRequest,
+                    status: "CANCELLED",
+                    cancelled_by: cancelledBy,
+                    cancellation_reason: cancellationReason,
+                    cancellation_fee: result.cancellationFee
+                };
+                io.emit("client_request_cancelled", cancelPayload);
+                io.emit(`new_status_trip/${idClientRequest}`, cancelPayload);
+                if (result.idDriverAssigned && result.newDriverWalletBalance !== null) {
+                    io.emit(`wallet_updated/${result.idDriverAssigned}`, {
+                        id_driver: result.idDriverAssigned,
+                        new_balance: result.newDriverWalletBalance
                     });
                 }
-                try {
-                    const io = getIO();
-                    io.emit(`wallet_updated/${clientRequest.id_driver_assigned}`, {
-                        id_driver: clientRequest.id_driver_assigned,
-                        new_balance: Number(newBalance)
-                    });
-                } catch (socketErr) {
-                    console.warn("⚠️ Error emitiendo evento de billetera en Socket:", socketErr);
-                }
-            }
-        }
-        try {
-            const io = getIO();
-            io.emit(`new_status_trip/${data.id}`, updatedClientRequest);
-            io.emit("client_request_cancelled", updatedClientRequest);
-        } catch (socketErr) {
-            console.warn("⚠️ Error emitiendo cambio de estado a cancelado:", socketErr);
-        }
-        return updatedClientRequest;
-    }
-    const updatedClientRequest = await prisma.clientRequests.update({
-        where: { id: data.id },
-        data: {
-            status: newStatus,
-        }
-    });
-    if (newStatus === 'FINISHED' && updatedClientRequest.id_driver_assigned) {
-        const totalFare = updatedClientRequest.fare_assigned ?? updatedClientRequest.fare_offered;
-        const driverId = updatedClientRequest.id_driver_assigned;
-        const paymentResult = await DriverWalletService.processTripPayment({
-            id_client_request: updatedClientRequest.id,
-            id_driver: driverId,
-            total_fare: totalFare,
-            payment_method: updatedClientRequest.payment_method
-        });
-        try {
-            const io = getIO();
-            const newBalance = paymentResult.wallet?.balance ?? 0;
-            io.emit(`wallet_updated/${driverId}`, {
-                id_driver: driverId,
-                new_balance: Number(newBalance)
-            });
-        } catch (err) {
-            console.warn("⚠️ No se pudo emitir evento 'wallet_updated' por Socket:", err);
-        }
-    }
-    return updatedClientRequest;
-};
-export const updateClientRating = async (data: UpdateClientRatingInput) => {
-    const clientRequest = await prisma.clientRequests.findUnique({
-        where: { id: data.id }
-    });
-    if (!clientRequest) {
-        throw new AppError(`La solicitud de viaje no existe`, 404);
-    }
-    return await prisma.clientRequests.update({
-        where: { id: data.id },
-        data: { client_rating: data.client_rating }
-    });
-};
-export const updateDriverRating = async (data: UpdateDriverRatingInput) => {
-    const clientRequest = await prisma.clientRequests.findUnique({
-        where: { id: data.id }
-    });
-    if (!clientRequest) {
-        throw new AppError(`La solicitud de viaje no existe`, 404);
-    }
-    return await prisma.clientRequests.update({
-        where: { id: data.id },
-        data: { driver_rating: data.driver_rating }
-    });
-};
-export const getTimeAndDistance = async (
-    originLat: number,
-    originLng: number,
-    destinationLat: number,
-    destinationLng: number,
-    countryCode?: string,
-    petCount: number = 1,
-    isRain: boolean = false
-) => {
-    const apikey = process.env.GOOGLE_MAPS_API_KEY;
-    if (!apikey) {
-        throw new AppError("No se ha configurado GOOGLE_MAPS_API_KEY en el servidor", 500);
-    }
-    const url = "https://maps.googleapis.com/maps/api/distancematrix/json";
-    let response;
-    try {
-        response = await axios.get(url, {
-            params: {
-                origins: `${originLat},${originLng}`,
-                destinations: `${destinationLat},${destinationLng}`,
-                units: "metric",
-                key: apikey
+            } catch (error) {
+                console.error("🚨 Error al procesar 'cancel_client_request' en Socket:", error);
+                const idClientRequest = Number(data?.id_client_request || data?.id);
+                io.emit("client_request_cancelled", {
+                    id_client_request: idClientRequest,
+                    id: idClientRequest,
+                    status: "CANCELLED",
+                    cancelled_by: data?.cancelled_by || "CLIENT"
+                });
             }
         });
-    } catch (error: any) {
-        throw new AppError("Error al conectarse al API de Google Distance", 500);
-    }
-    const body = response.data;
-    if (body.status !== 'OK') {
-        throw new AppError(`Respuesta no válida del API de Google: ${body.status}`, 500);
-    }
-    const element = body.rows?.[0]?.elements?.[0];
-    if (!element || element.status !== "OK") {
-        throw new AppError(`No se puede calcular la distancia y duración para la ruta seleccionada`, 500);
-    }
-    const distanceValue = element.distance.value;
-    const durationValue = element.duration.value;
-    const km = distanceValue / 1000;
-    const minutes = durationValue / 60;
-    let targetCountryCode = countryCode?.trim().toUpperCase();
-    if (!targetCountryCode) {
-        const detected = await getCountryCodeFromCoordinates(originLat, originLng, apikey);
-        if (detected) {
-            targetCountryCode = detected;
-        }
-    }
-    let countryConfig = null;
-    if (targetCountryCode) {
-        countryConfig = await prisma.countryConfig.findUnique({
-            where: { country_code: targetCountryCode },
-            include: { pricing_configs: true }
-        });
-    }
-    if (!countryConfig || !countryConfig.is_active) {
-        countryConfig = await prisma.countryConfig.findFirst({
-            where: { country_code: 'US', is_active: true },
-            include: { pricing_configs: true }
-        });
-    }
-    const pricing = countryConfig?.pricing_configs?.[0] || {
-        base_fare_usd: 0.1,
-        km_value_usd: 1.1,
-        min_value_usd: 0.1,
-        night_surge_rate: 0.15,
-        rain_surge_rate: 0.25,
-        two_pets_surge_rate: 0.20
-    };
-    const exchangeRate = countryConfig?.exchange_rate ?? 1.0;
-    const currencyCode = countryConfig?.currency_code ?? 'USD';
-    const currencySymbol = countryConfig?.currency_symbol ?? '$';
-    const resolvedCountryCode = countryConfig?.country_code ?? 'US';
-    const baseUsd = pricing.base_fare_usd + (km * pricing.km_value_usd) + (minutes * pricing.min_value_usd);
-    const currentHour = new Date().getHours();
-    const isNight = currentHour >= 22 || currentHour < 6;
-    let surgeMultiplier = 1.0;
-    if (isNight) surgeMultiplier += (pricing.night_surge_rate ?? 0.15);
-    if (isRain) surgeMultiplier += (pricing.rain_surge_rate ?? 0.25);
-    if (petCount >= 2) surgeMultiplier += (pricing.two_pets_surge_rate ?? 0.20); 
-    const totalUsd = baseUsd * surgeMultiplier;
-    const recommendedValueLocal = Math.round(totalUsd * exchangeRate);
-    return {
-        distance: { text: element.distance.text, value: distanceValue },
-        duration: { text: element.duration.text, value: durationValue },
-        country_code: resolvedCountryCode,
-        currency_code: currencyCode,
-        currency_symbol: currencySymbol,
-        exchange_rate: exchangeRate,
-        recommended_value: recommendedValueLocal,
-        is_night_fare: isNight,
-        is_rain_fare: isRain,
-        pet_count: petCount,
-        origin_addresses: body.origin_addresses?.[0] ?? 'Origen',
-        destination_addresses: body.destination_addresses?.[0] ?? 'Destino',
-    };
-};
-export const getNearbyClientRequests = async (driverLat: number, driverLng: number) => {
-    try {
-        const rawData = await prisma.$queryRaw<any[]>`
-            SELECT
-                CR.id,
-                CR.id_client,
-                CR.fare_offered,
-                CR.fare_assigned,
-                CR.platform_fee,
-                CR.driver_earnings,
-                CR.pet_count,
-                CR.is_night_fare,
-                CR.is_rain_fare,
-                CR.payment_method,
-                CR.payment_status,
-                CR.pickup_description,
-                CR.destination_description,
-                CR.status,
-                CR.cancelled_by,
-                CR.cancellation_reason,
-                CR.cancellation_fee,
-                CR.updated_at,
-                JSON_OBJECT(
-                    'x', ST_Y(pickup_position),
-                    'y', ST_X(pickup_position)
-                ) AS pickup_position,
-                JSON_OBJECT(
-                    'x', ST_Y(destination_position),
-                    'y', ST_X(destination_position)
-                ) AS destination_position,
-                ST_Distance_Sphere(pickup_position, ST_GeomFromText(CONCAT('POINT(', ${driverLng}, ' ', ${driverLat}, ')'), 4326)) AS distance,
-                timestampdiff(MINUTE, CR.updated_at, NOW()) AS time_difference,
-                JSON_OBJECT(
-                    'id', U.id,
-                    'fullname', U.fullname,
-                    'phone', U.phone,
-                    'image', U.image
-                ) AS client
-            FROM
-                client_requests AS CR
-            INNER JOIN
-                users AS U
-            ON
-                U.id = CR.id_client
-            WHERE
-                timestampdiff(MINUTE, CR.updated_at, NOW()) < 30 AND status = "CREATED"
-            HAVING
-                distance <= 7000
-            ORDER BY 
-                CR.id DESC
-        `;
-        if (!rawData || !rawData.length) return [];
-        const data = rawData.map((item: any) => ({
-            ...item,
-            pickup_position: parseJsonIfNeeded(item.pickup_position),
-            destination_position: parseJsonIfNeeded(item.destination_position),
-            client: parseJsonIfNeeded(item.client)
-        }));
-        const apikey = process.env.GOOGLE_MAPS_API_KEY;
-        const url = "https://maps.googleapis.com/maps/api/distancematrix/json";
-        let elements: any[] = [];
-        try {
-            const destinations = data.map((item: any) => `${item.pickup_position.x},${item.pickup_position.y}`).join("|");
-            const response = await axios.get(url, {
-                params: {
-                    origins: `${driverLat},${driverLng}`,
-                    destinations,
-                    units: "metric",
-                    key: apikey
+        socket.on("new_driver_offer", async (data: any) => {
+            try {
+                if (!data?.id_client_request) {
+                    console.log("⚠️ Evento 'new_driver_offer' recibido sin 'id_client_request'");
+                    return;
                 }
-            });
-            if (response.data?.status === 'OK' && response.data?.rows?.[0]?.elements) {
-                elements = response.data.rows[0].elements;
+                const idClientRequest = String(data.id_client_request).trim();
+                const idDriver = data?.id_driver || data?.idDriver || data?.driver?.id;
+                let driverObj = data?.driver || {};
+                if (idDriver) {
+                    try {
+                        const driverDb = await prisma.user.findUnique({
+                            where: { id: Number(idDriver) },
+                            select: {
+                                id: true,
+                                fullname: true,
+                                email: true,
+                                phone: true,
+                                image: true,
+                            }
+                        });
+                        if (driverDb) {
+                            driverObj = {
+                                ...driverObj,
+                                ...driverDb
+                            };
+                        }
+                    } catch (dbError) {
+                        console.warn("⚠️ No se pudo consultar prisma.user para el conductor:", dbError);
+                    }
+                }
+                const rawDriverImage = driverObj?.image || data?.driver_image || data?.image || "";
+                const finalDriverImageUrl = formatImageUrl(rawDriverImage);
+                const updatedDriver = {
+                    ...driverObj,
+                    image: finalDriverImageUrl
+                };
+                const offerPayload = {
+                    ...data,
+                    "id_socket": socket.id,
+                    "id_client_request": Number(idClientRequest),
+                    "driver": updatedDriver,
+                    "driver_image": finalDriverImageUrl || ""
+                };
+                const targetChannel = `created_driver_offer/${idClientRequest}`;
+                console.log(`📡 [SOCKET] Retransmitiendo oferta a '${targetChannel}'`);
+                io.emit(targetChannel, offerPayload);
+            } catch (error) {
+                console.error("🚨 Error grave al procesar 'new_driver_offer':", error);
+                const idClientRequest = String(data?.id_client_request).trim();
+                io.emit(`created_driver_offer/${idClientRequest}`, {
+                    "id_socket": socket.id,
+                    "id_client_request": Number(idClientRequest),
+                    ...data
+                });
             }
-        } catch (error) {
-            console.warn("⚠️ Google Distance Matrix falló u omitió distancia exacta:", error);
-        }
-        const formatted = data.map((item: any, index: number) => {
-            const clientObj = item.client || {};
-            return {
-                ...item,
-                client: {
-                    ...clientObj,
-                    image: formatImageUrl(clientObj.image)
-                },
-                google_distance_matrix: {
-                    status: elements[index]?.status ?? "OK",
-                    distance: elements[index]?.distance ?? { text: `${(item.distance / 1000).toFixed(1)} km`, value: item.distance },
-                    duration: elements[index]?.duration ?? { text: "N/A", value: 0 }
-                }
+        });
+        socket.on("new_driver_assigned", (data: any) => {
+            const idDriver = data?.id_driver;
+            const idClientRequest = data?.id_client_request;
+            const clientRequest = {
+                "id_socket": socket.id,
+                "id_client_request": idClientRequest,
+                "id_driver": idDriver,
+                "payment_method": data?.payment_method || "CASH",
+                "payment_status": data?.payment_status || "PENDING",
+                "payment_id": data?.payment_id || null
             };
+            console.log(`🚕 Nuevo conductor asignado (${idDriver}) para viaje:`, clientRequest);
+            io.emit(`driver_assigned/${idDriver}`, clientRequest);
+            if (idClientRequest) {
+                io.emit('trip_assigned_to_other', {
+                    id_client_request: Number(idClientRequest),
+                    id_driver_assigned: Number(idDriver)
+                });
+            }
         });
-        return normalizeBigInt(formatted);
-    } catch (e: unknown) {
-        const message = e instanceof Error ? e.message : String(e);
-        throw new AppError(`Error interno al obtener solicitudes cercanas: ${message}`, 500);
+        socket.on("trip_change_driver_position", (data: any) => {
+            const idClient = data?.id_client;
+            const driverPosition = {
+                "id_socket": socket.id,
+                "lat": data?.lat,
+                "lng": data?.lng
+            };
+            io.emit(`trip_new_driver_position/${idClient}`, driverPosition);
+        });
+        socket.on("update_status_trip", async (data: any) => {
+            try {
+                const idClientRequest = Number(data?.id_client_request || data?.idClientRequest);
+                const status = data?.status;
+                const idDriver = Number(data?.id_driver || data?.idDriver);
+                console.log(`📌 Cambiando estado de viaje #${idClientRequest} a '${status}' para conductor #${idDriver}`);
+                if (idClientRequest && status) {
+                    await prisma.clientRequests.update({
+                        where: { id: idClientRequest },
+                        data: {
+                            status: status,
+                            ...(data?.payment_status ? { payment_status: data.payment_status } : {
+                            })
+                        }
+                    });
+                }
+                if ((status === "FINISHED" || status === "COMPLETED") && idDriver) {
+                    const trip = await prisma.clientRequests.findUnique({
+                        where: { id: idClientRequest }
+                    });
+                    if (trip) {
+                        const totalFare = Number(trip.fare_assigned ?? trip.fare_offered);
+                        const paymentResult = await DriverWalletService.processTripPayment({
+                            id_client_request: trip.id,
+                            id_driver: idDriver,
+                            total_fare: totalFare,
+                            payment_method: trip.payment_method
+                        });
+                        const currentWalletBalance = paymentResult.wallet?.balance ?? 0;
+                        io.emit(`wallet_updated/${idDriver}`, {
+                            id_driver: idDriver,
+                            new_balance: Number(currentWalletBalance)
+                        });
+                    }
+                }
+                const clientRequest = {
+                    "id_socket": socket.id,
+                    "id_client_request": idClientRequest,
+                    "status": status,
+                    "payment_method": data?.payment_method,
+                    "payment_status": data?.payment_status,
+                    "payment_id": data?.payment_id || null
+                };
+                io.emit(`new_status_trip/${idClientRequest}`, clientRequest);
+
+            } catch (error) {
+                console.error("🚨 Error grave al actualizar status de viaje o comisión en BD:", error);
+            }
+        });
+        socket.on("disconnect_driver", (data: any) => {
+            const driverId = Number(data?.id || data?.id_driver);
+            if (driverId) {
+                activeDriversMap.delete(driverId);
+                io.emit("driver_disconnected", {
+                    id: driverId,
+                    id_driver: driverId,
+                    id_socket: socket.id
+                });
+            }
+        });
+        socket.on("disconnect", () => {
+            console.log("🔴 Cliente/Conductor desconectado:", socket.id);
+            const driverId = socketToDriverMap.get(socket.id);
+            if (driverId) {
+                activeDriversMap.delete(driverId);
+                socketToDriverMap.delete(socket.id);
+                io.emit("driver_disconnected", {
+                    id: driverId,
+                    id_driver: driverId,
+                    id_socket: socket.id,
+                });
+            } else {
+                io.emit("driver_disconnected", {
+                    id_socket: socket.id,
+                });
+            }
+        });
+    });
+};
+export const getIO = (): Server => {
+    if (!io) {
+        throw new AppError("Socket.io no ha sido inicializado", 500);
     }
-};
-export const getByClientAssigned = async (id_client: number) => {
-    const rawData = await prisma.$queryRaw<any[]>`
-        SELECT
-            CR.id,
-            CR.id_client,
-            CR.id_driver_assigned,
-            CR.fare_offered,
-            CR.fare_assigned,
-            CR.platform_fee,
-            CR.driver_earnings,
-            CR.pet_count,
-            CR.is_night_fare,
-            CR.is_rain_fare,
-            CR.payment_method,
-            CR.payment_status,
-            CR.pickup_description,
-            CR.destination_description,
-            CR.status,
-            CR.cancelled_by,
-            CR.cancellation_reason,
-            CR.cancellation_fee,
-            CR.updated_at,
-            CR.client_rating,
-            CR.driver_rating,
-            JSON_OBJECT(
-                'x', ST_Y(pickup_position),
-                'y', ST_X(pickup_position)
-            ) AS pickup_position,
-            JSON_OBJECT(
-                'x', ST_Y(destination_position),
-                'y', ST_X(destination_position)
-            ) AS destination_position,
-            JSON_OBJECT(
-                'id', U.id,
-                'fullname', U.fullname,
-                'phone', U.phone,
-                'image', U.image
-            ) AS client,
-            JSON_OBJECT(
-                'id', D.id,
-                'fullname', D.fullname,
-                'phone', D.phone,
-                'image', D.image
-            ) AS driver,
-            JSON_OBJECT(
-                'brand', DCI.brand,
-                'color', DCI.color,
-                'plate', DCI.plate
-            ) AS car
-        FROM
-            client_requests AS CR
-        INNER JOIN
-            users AS U
-        ON
-            U.id = CR.id_client
-        LEFT JOIN
-            users AS D
-        ON
-            D.id = CR.id_driver_assigned
-        LEFT JOIN
-            driver_car_info AS DCI
-        ON
-            DCI.id_driver = CR.id_driver_assigned
-        WHERE
-            CR.id_client = ${id_client} AND CR.status = 'FINISHED'
-    `;
-    if (!rawData.length) return [];
-    const formatted = rawData.map((item: any) => {
-        const clientObj = parseJsonIfNeeded(item.client) || {};
-        const driverObj = parseJsonIfNeeded(item.driver) || {};
-        return {
-            ...item,
-            pickup_position: parseJsonIfNeeded(item.pickup_position),
-            destination_position: parseJsonIfNeeded(item.destination_position),
-            car: parseJsonIfNeeded(item.car),
-            client: {
-                ...clientObj,
-                image: formatImageUrl(clientObj.image)
-            },
-            driver: {
-                ...driverObj,
-                image: formatImageUrl(driverObj.image)
-            },
-        };
-    });
-    return normalizeBigInt(formatted);
-};
-export const getByDriverAssigned = async (id_driver_assigned: number) => {
-    const rawData = await prisma.$queryRaw<any[]>`
-        SELECT
-            CR.id,
-            CR.id_client,
-            CR.id_driver_assigned,
-            CR.fare_offered,
-            CR.fare_assigned,
-            CR.platform_fee,
-            CR.driver_earnings,
-            CR.pet_count,
-            CR.is_night_fare,
-            CR.is_rain_fare,
-            CR.payment_method,
-            CR.payment_status,
-            CR.pickup_description,
-            CR.destination_description,
-            CR.status,
-            CR.cancelled_by,
-            CR.cancellation_reason,
-            CR.cancellation_fee,
-            CR.updated_at,
-            CR.client_rating,
-            CR.driver_rating,
-            JSON_OBJECT(
-                'x', ST_Y(pickup_position),
-                'y', ST_X(pickup_position)
-            ) AS pickup_position,
-            JSON_OBJECT(
-                'x', ST_Y(destination_position),
-                'y', ST_X(destination_position)
-            ) AS destination_position,
-            JSON_OBJECT(
-                'id', U.id,
-                'fullname', U.fullname,
-                'phone', U.phone,
-                'image', U.image
-            ) AS client,
-            JSON_OBJECT(
-                'id', D.id,
-                'fullname', D.fullname,
-                'phone', D.phone,
-                'image', D.image
-            ) AS driver,
-            JSON_OBJECT(
-                'brand', DCI.brand,
-                'color', DCI.color,
-                'plate', DCI.plate
-            ) AS car
-        FROM
-            client_requests AS CR
-        INNER JOIN
-            users AS U
-        ON
-            U.id = CR.id_client
-        LEFT JOIN
-            users AS D
-        ON
-            D.id = CR.id_driver_assigned
-        LEFT JOIN
-            driver_car_info AS DCI
-        ON
-            DCI.id_driver = CR.id_driver_assigned
-        WHERE
-            CR.id_driver_assigned = ${id_driver_assigned} AND CR.status = 'FINISHED'
-    `;
-    if (!rawData.length) return [];
-    const formatted = rawData.map((item: any) => {
-        const clientObj = parseJsonIfNeeded(item.client) || {};
-        const driverObj = parseJsonIfNeeded(item.driver) || {};
-        return {
-            ...item,
-            pickup_position: parseJsonIfNeeded(item.pickup_position),
-            destination_position: parseJsonIfNeeded(item.destination_position),
-            car: parseJsonIfNeeded(item.car),
-            client: {
-                ...clientObj,
-                image: formatImageUrl(clientObj.image)
-            },
-            driver: {
-                ...driverObj,
-                image: formatImageUrl(driverObj.image)
-            },
-        };
-    });
-    return normalizeBigInt(formatted);
+    return io;
 };
