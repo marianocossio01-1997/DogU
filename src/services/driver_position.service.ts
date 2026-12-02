@@ -29,7 +29,6 @@ export const getDriverPosition = async (id_driver: number) => {
         WHERE
             id_driver = ${id_driver}
     `;
-
     if (!result || result.length === 0) {
         throw new AppError("Conductor no encontrado", 404);
     }
@@ -85,7 +84,6 @@ export const deleteDriverPosition = async (id_driver: number) => {
     const exists = await prisma.$queryRaw<Array<{ id_driver: number }>>`
         SELECT id_driver FROM drivers_position WHERE id_driver = ${id_driver} LIMIT 1
     `;
-
     if (!exists || exists.length === 0) {
         throw new AppError("Posición del conductor no encontrada", 404);
     }

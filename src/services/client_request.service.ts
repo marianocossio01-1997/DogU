@@ -552,7 +552,7 @@ export const getTimeAndDistance = async (
         });
     }
     const pricing = countryConfig?.pricing_configs?.[0] || {
-        base_fare_usd: 0.5,
+        base_fare_usd: 0.1,
         km_value_usd: 1.1,
         min_value_usd: 0.1,
         night_surge_rate: 0.15,

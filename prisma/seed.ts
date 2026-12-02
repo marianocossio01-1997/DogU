@@ -6,6 +6,7 @@ const DEFAULT_NIGHT_SURGE = 0.15;
 const DEFAULT_RAIN_SURGE = 0.25; 
 const DEFAULT_TWO_PETS_SURGE = 0.20; 
 const countriesData = [
+  
   // ─── AMÉRICA DEL SUR ────────────────────
   { country_code: 'AR', country_name: 'Argentina', currency_code: 'ARS', currency_symbol: '$', exchange_rate: 1550.0, base_fare_usd: 1.5, km_value_usd: 0.5, min_value_usd: 0.1 },
   { country_code: 'CL', country_name: 'Chile', currency_code: 'CLP', currency_symbol: '$', exchange_rate: 950.0, base_fare_usd: 1.5, km_value_usd: 0.5, min_value_usd: 0.1 },
