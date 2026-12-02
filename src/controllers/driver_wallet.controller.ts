@@ -1,5 +1,47 @@
 import type { Request, Response, NextFunction } from 'express';
 import * as DriverWalletService from '../services/driver_wallet.service.js';
+import { updateBankDetailsSchema, createWithdrawalSchema } from '../validators/driver_wallet.validator.js';
+
+interface AuthenticatedRequest extends Request {
+    user?: {
+        id: number;
+        [key: string]: any;
+    };
+}
+export const updateBankDetails = async (req: Request, res: Response, next: NextFunction) => {
+    try {
+        const authReq = req as AuthenticatedRequest;
+        const idDriver = Number(req.params.id_driver || req.body.id_driver || authReq.user?.id);
+        const validatedData = updateBankDetailsSchema.parse(req.body);
+        const wallet = await DriverWalletService.updateBankDetails(idDriver, validatedData);
+        return res.status(200).json({
+            message: 'Datos bancarios actualizados correctamente',
+            data: wallet
+        });
+    } catch (error) {
+        next(error);
+    }
+};
+export const requestWithdrawal = async (req: Request, res: Response, next: NextFunction) => {
+    try {
+        const authReq = req as AuthenticatedRequest;
+        const idDriver = Number(req.params.id_driver || req.body.id_driver || authReq.user?.id);
+        const validatedData = createWithdrawalSchema.parse(req.body);
+        const result = await DriverWalletService.requestWithdrawal(idDriver, validatedData);
+        return res.status(201).json({
+            message: 'Solicitud de retiro enviada exitosamente',
+            data: result
+        });
+    } catch (error) {
+        next(error);
+    }
+};
+
+
+
+
+/* import type { Request, Response, NextFunction } from 'express';
+import * as DriverWalletService from '../services/driver_wallet.service.js';
 import { processTripPaymentSchema, addTransactionSchema } from '../validators/driver_wallet.validator.js';
 
 export const getWalletByDriver = async (req: Request, res: Response, next: NextFunction) => {
@@ -57,4 +99,4 @@ export const addTransaction = async (req: Request, res: Response, next: NextFunc
     } catch (error) {
         next(error);
     }
-};
+}; */

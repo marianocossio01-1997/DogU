@@ -198,6 +198,7 @@ model WalletTransaction {
   id_driver_wallet  Int
   id_client_request Int?
   amount            Float
+  fee               Float           @default(0.0)
   type              TransactionType
   description       String          @db.VarChar(255)
   created_at        DateTime        @default(now())
