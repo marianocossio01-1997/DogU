@@ -292,7 +292,6 @@ export const assignDriver = async (data: AssignDriverInput) => {
             let mpBrand = userCard.brand.toLowerCase();
             if (mpBrand === 'mastercard') mpBrand = 'master';
             if (mpBrand === 'card') mpBrand = 'visa';
-
             const paymentResult = await processCardPayment({
                 token: userCard.card_token,
                 paymentMethodId: mpBrand,
