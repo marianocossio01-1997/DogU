@@ -92,4 +92,4 @@ export const cancelTrip = async (data: CancelTripInput) => {
         if (e instanceof AppError) throw e;
         throw new AppError(`Error al cancelar el viaje: ${e.message || e}`, 500);
     }
-}; 
+};
