@@ -2,6 +2,9 @@ import type { Request, Response } from 'express';
 import { WithdrawalService } from '../services/WithdrawalService.js';
 
 export class WithdrawalController {
+  static updateBankDetails(arg0: string, updateBankDetails: any) {
+      throw new Error('Method not implemented.');
+  }
   static async requestWithdrawal(req: Request, res: Response): Promise<void> {
     try {
       const id_driver = Number(req.params.id_driver || (req as any).user?.id);
