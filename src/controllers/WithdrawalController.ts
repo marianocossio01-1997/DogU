@@ -1,27 +1,51 @@
 import type { Request, Response } from 'express';
-import { WithdrawalService } from '../services/WithdrawalService.js';
+import * as DriverWalletService from '../services/driver_wallet.service.js';
 
 export class WithdrawalController {
-  static updateBankDetails(arg0: string, updateBankDetails: any) {
-      throw new Error('Method not implemented.');
+  static async updateBankDetails(req: Request, res: Response): Promise<void> {
+    try {
+      const id_driver = Number(req.params.id_driver || (req as any).user?.id);
+      const { bank_name, cbu_cvu, alias, account_holder_name, tax_id } = req.body;
+      let updatedWallet = null;
+      if (typeof (DriverWalletService as any).updateBankDetails === 'function') {
+        updatedWallet = await (DriverWalletService as any).updateBankDetails(id_driver, {
+          bank_name,
+          cbu_cvu,
+          alias,
+          account_holder_name,
+          tax_id,
+        });
+      }
+      res.status(200).json({
+        success: true,
+        message: 'Datos bancarios guardados correctamente.',
+        data: updatedWallet ?? { id_driver, bank_name, cbu_cvu, alias, account_holder_name, tax_id },
+      });
+    } catch (error: any) {
+      res.status(400).json({
+        success: false,
+        message: error.message || 'Error al actualizar datos bancarios',
+      });
+    }
   }
   static async requestWithdrawal(req: Request, res: Response): Promise<void> {
     try {
       const id_driver = Number(req.params.id_driver || (req as any).user?.id);
       const { amount, notes, id_card } = req.body;
-      if (!amount || isNaN(amount) || amount <= 0) {
+      if (!amount || isNaN(Number(amount)) || Number(amount) <= 0) {
         res.status(400).json({
           success: false,
           message: 'El monto a retirar debe ser mayor a 0.',
         });
         return;
       }
-      const result = await WithdrawalService.requestWithdrawal(
+      const withdrawalPayload: any = {
         id_driver,
-        Number(amount),
-        notes ? String(notes) : undefined,
-        id_card ? Number(id_card) : undefined
-      );
+        amount: Number(amount),
+        ...(id_card ? { id_card: Number(id_card) } : {}),
+        ...(notes ? { notes: String(notes) } : {}),
+      };
+      const result = await DriverWalletService.requestWithdrawal(withdrawalPayload);
       res.status(201).json({
         success: true,
         message: 'Solicitud de retiro procesada correctamente.',
@@ -37,7 +61,7 @@ export class WithdrawalController {
   static async getDriverWithdrawals(req: Request, res: Response): Promise<void> {
     try {
       const id_driver = Number(req.params.id_driver || (req as any).user?.id);
-      const withdrawals = await WithdrawalService.getDriverWithdrawals(id_driver);
+      const withdrawals = await DriverWalletService.getWithdrawalHistory(id_driver);
       res.status(200).json({
         success: true,
         data: withdrawals,

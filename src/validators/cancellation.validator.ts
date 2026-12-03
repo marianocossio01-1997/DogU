@@ -5,5 +5,4 @@ export const cancelTripSchema = z.object({
     cancelled_by: z.enum(['CLIENT', 'DRIVER']),
     cancellation_reason: z.string().optional()
 });
-
 export type CancelTripInput = z.infer<typeof cancelTripSchema>;
