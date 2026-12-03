@@ -2,6 +2,7 @@ import { PrismaClient, WithdrawalStatus, TransactionType } from '@prisma/client'
 import { getIO } from '../sockets/socketHandler.js';
 
 const prisma = new PrismaClient();
+
 export class WithdrawalService {
   static async updateBankDetails(
     id_driver: number,
@@ -33,7 +34,8 @@ export class WithdrawalService {
       },
     });
   }
-  static async requestWithdrawal(id_driver: number, amount: number, notes?: string) {
+
+  static async requestWithdrawal(id_driver: number, amount: number, notes?: string, id_card?: number) {
     return await prisma.$transaction(async (tx) => {
       const wallet = await tx.driverWallet.findUnique({
         where: { id_driver },
@@ -64,6 +66,7 @@ export class WithdrawalService {
       const withdrawal = await tx.withdrawalRequest.create({
         data: {
           id_driver_wallet: id_driver,
+          id_card: id_card ?? null,
           amount,
           status: WithdrawalStatus.APPROVED,
           notes: notes ?? 'Retiro solicitado a tarjeta/cuenta asignada',
@@ -81,6 +84,7 @@ export class WithdrawalService {
       return { withdrawal, new_balance: updatedWallet.balance };
     });
   }
+
   static async getDriverWithdrawals(id_driver: number) {
     return await prisma.withdrawalRequest.findMany({
       where: { id_driver_wallet: id_driver },
