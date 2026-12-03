@@ -6,7 +6,6 @@ const DEFAULT_NIGHT_SURGE = 0.15;
 const DEFAULT_RAIN_SURGE = 0.25; 
 const DEFAULT_TWO_PETS_SURGE = 0.20; 
 const countriesData = [
-  
   // ─── AMÉRICA DEL SUR ────────────────────
   { country_code: 'AR', country_name: 'Argentina', currency_code: 'ARS', currency_symbol: '$', exchange_rate: 1600.0, base_fare_usd: 0.1, km_value_usd: 1.1, min_value_usd: 0.1 },
   { country_code: 'CL', country_name: 'Chile', currency_code: 'CLP', currency_symbol: '$', exchange_rate: 950.0, base_fare_usd: 0.1, km_value_usd: 1.1, min_value_usd: 0.1 },
@@ -18,7 +17,6 @@ const countriesData = [
   { country_code: 'BO', country_name: 'Bolivia', currency_code: 'BOB', currency_symbol: 'Bs.', exchange_rate: 6.9, base_fare_usd: 0.1, km_value_usd: 1.1, min_value_usd: 0.1 },
   { country_code: 'EC', country_name: 'Ecuador', currency_code: 'USD', currency_symbol: '$', exchange_rate: 1.0, base_fare_usd: 0.1, km_value_usd: 1.1, min_value_usd: 0.1 },
   { country_code: 'VE', country_name: 'Venezuela', currency_code: 'VES', currency_symbol: 'Bs.', exchange_rate: 36.5, base_fare_usd: 0.1, km_value_usd: 1.1, min_value_usd: 0.1 },
-
   // ─── AMÉRICA DEL NORTE, CENTRAL Y CARIBE ────────────────────
   { country_code: 'MX', country_name: 'México', currency_code: 'MXN', currency_symbol: '$', exchange_rate: 19.5, base_fare_usd: 0.1, km_value_usd: 1.1, min_value_usd: 0.1 },
   { country_code: 'US', country_name: 'Estados Unidos', currency_code: 'USD', currency_symbol: '$', exchange_rate: 1.0, base_fare_usd: 0.1, km_value_usd: 1.1, min_value_usd: 0.1 },
@@ -31,7 +29,6 @@ const countriesData = [
   { country_code: 'SV', country_name: 'El Salvador', currency_code: 'USD', currency_symbol: '$', exchange_rate: 1.0, base_fare_usd: 0.1, km_value_usd: 1.1, min_value_usd: 0.1 },
   { country_code: 'NI', country_name: 'Nicaragua', currency_code: 'NIO', currency_symbol: 'C$', exchange_rate: 36.8, base_fare_usd: 0.1, km_value_usd: 1.1, min_value_usd: 0.1 },
   { country_code: 'PR', country_name: 'Puerto Rico', currency_code: 'USD', currency_symbol: '$', exchange_rate: 1.0, base_fare_usd: 0.1, km_value_usd: 1.1, min_value_usd: 0.1 },
-
   // ─── EUROPA ─────────────────────
   { country_code: 'ES', country_name: 'España', currency_code: 'EUR', currency_symbol: '€', exchange_rate: 0.92, base_fare_usd: 0.1, km_value_usd: 1.1, min_value_usd: 0.1 },
   { country_code: 'FR', country_name: 'Francia', currency_code: 'EUR', currency_symbol: '€', exchange_rate: 0.92, base_fare_usd: 0.1, km_value_usd: 1.1, min_value_usd: 0.1 },
@@ -51,7 +48,6 @@ const countriesData = [
   { country_code: 'GR', country_name: 'Grecia', currency_code: 'EUR', currency_symbol: '€', exchange_rate: 0.92, base_fare_usd: 0.1, km_value_usd: 1.1, min_value_usd: 0.1 },
   { country_code: 'CZ', country_name: 'República Checa', currency_code: 'CZK', currency_symbol: 'Kč', exchange_rate: 23.1, base_fare_usd: 0.1, km_value_usd: 1.1, min_value_usd: 0.1 },
   { country_code: 'RO', country_name: 'Rumanía', currency_code: 'RON', currency_symbol: 'lei', exchange_rate: 4.58, base_fare_usd: 0.1, km_value_usd: 1.1, min_value_usd: 0.1 },
-
   // ─── ASIA & MEDIO ORIENTE ──────
   { country_code: 'JP', country_name: 'Japón', currency_code: 'JPY', currency_symbol: '¥', exchange_rate: 155.0, base_fare_usd: 0.1, km_value_usd: 1.1, min_value_usd: 0.1 },
   { country_code: 'CN', country_name: 'China', currency_code: 'CNY', currency_symbol: '¥', exchange_rate: 7.25, base_fare_usd: 0.1, km_value_usd: 1.1, min_value_usd: 0.1 },
@@ -67,7 +63,6 @@ const countriesData = [
   { country_code: 'SA', country_name: 'Arabia Saudita', currency_code: 'SAR', currency_symbol: 'SR', exchange_rate: 3.75, base_fare_usd: 0.1, km_value_usd: 1.1, min_value_usd: 0.1 },
   { country_code: 'IL', country_name: 'Israel', currency_code: 'ILS', currency_symbol: '₪', exchange_rate: 3.70, base_fare_usd: 0.1, km_value_usd: 1.1, min_value_usd: 0.1 },
   { country_code: 'TR', country_name: 'Turquía', currency_code: 'TRY', currency_symbol: '₺', exchange_rate: 33.0, base_fare_usd: 0.1, km_value_usd: 1.1, min_value_usd: 0.1 },
-
   // ─── OCEANÍA Y ÁFRICA ──────
   { country_code: 'AU', country_name: 'Australia', currency_code: 'AUD', currency_symbol: 'A$', exchange_rate: 1.50, base_fare_usd: 0.1, km_value_usd: 1.1, min_value_usd: 0.1 },
   { country_code: 'NZ', country_name: 'Nueva Zelanda', currency_code: 'NZD', currency_symbol: 'NZ$', exchange_rate: 1.63, base_fare_usd: 0.1, km_value_usd: 1.1, min_value_usd: 0.1 },
@@ -135,4 +130,4 @@ main()
   })
   .finally(async () => {
     await prisma.$disconnect();
-  });
+});
