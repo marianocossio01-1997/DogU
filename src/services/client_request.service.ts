@@ -2,7 +2,7 @@ import prisma from '../database/prismaClient.js';
 import { AppError } from '../utils/AppError.js';
 import axios from 'axios';
 import * as DriverWalletService from './driver_wallet.service.js';
-import { processCardPayment } from './PaymentService.js';
+import { processCardPayment, refundCardPayment } from './PaymentService.js';
 import type {
     AssignDriverInput,
     CreateClientRequestInput,
@@ -354,6 +354,79 @@ export const updateStatus = async (data: UpdateClientRequestInput & { cancelled_
         const fareToCalculate = clientRequest.fare_assigned ?? clientRequest.fare_offered ?? 0;
         const CANCELLATION_RATE = 0.17;
         const cancellationFee = Number((fareToCalculate * CANCELLATION_RATE).toFixed(2));
+        if (cancelledBy === 'CLIENT') {
+            const refundAmount = Number((fareToCalculate - cancellationFee).toFixed(2));
+            if (clientRequest.payment_method === 'CARD' && clientRequest.payment_status === 'PAID' && clientRequest.payment_id) {
+                try {
+                    await refundCardPayment(clientRequest.payment_id, refundAmount);
+                } catch (refundErr) {
+                    console.error(`⚠️ Error reembolsando 83% ($${refundAmount}):`, refundErr);
+                }
+            }
+        } else if (cancelledBy === 'DRIVER') {
+            if (clientRequest.payment_method === 'CARD' && clientRequest.payment_status === 'PAID' && clientRequest.payment_id) {
+                try {
+                    await refundCardPayment(clientRequest.payment_id, fareToCalculate);
+                } catch (refundErr) {
+                    console.error(`⚠️ Error reembolsando 100% ($${fareToCalculate}):`, refundErr);
+                }
+            }
+        }
+        const updatedClientRequest = await prisma.clientRequests.update({
+            where: { id: data.id },
+            data: {
+                status: 'CANCELLED',
+                cancelled_by: cancelledBy,
+                cancellation_reason: cancellationReason,
+                cancellation_fee: cancellationFee,
+                payment_status: clientRequest.payment_status === 'PAID' ? 'REFUNDED' : clientRequest.payment_status
+            }
+        });
+        if (clientRequest.id_driver_assigned && cancelledBy === 'DRIVER') {
+            const driverWallet = await prisma.driverWallet.findUnique({
+                where: { id_driver: clientRequest.id_driver_assigned }
+            });
+            if (driverWallet) {
+                const wallet = await prisma.driverWallet.update({
+                    where: { id_driver: clientRequest.id_driver_assigned },
+                    data: { balance: { decrement: cancellationFee } }
+                });
+                await prisma.walletTransaction.create({
+                    data: {
+                        id_driver_wallet: clientRequest.id_driver_assigned,
+                        id_client_request: clientRequest.id,
+                        amount: -cancellationFee,
+                        type: TransactionType.CANCELLATION_FEE,
+                        description: `Penalización por cancelación de viaje #${clientRequest.id} (17%)`
+                    }
+                });
+                try {
+                    const io = getIO();
+                    io.emit(`wallet_updated/${clientRequest.id_driver_assigned}`, {
+                        id_driver: clientRequest.id_driver_assigned,
+                        new_balance: Number(wallet.balance)
+                    });
+                } catch (socketErr) {
+                    console.warn("⚠️ Error emitiendo evento de billetera en Socket:", socketErr);
+                }
+            }
+        }
+        try {
+            const io = getIO();
+            io.emit(`new_status_trip/${data.id}`, updatedClientRequest);
+            io.emit("client_request_cancelled", updatedClientRequest);
+        } catch (socketErr) {
+            console.warn("⚠️ Error emitiendo cambio de estado a cancelado:", socketErr);
+        }
+        return updatedClientRequest;
+    }
+}    
+    /* if (newStatus === 'CANCELLED') {
+        const cancelledBy = data.cancelled_by || 'CLIENT';
+        const cancellationReason = data.cancellation_reason || 'Cancelado por el usuario';
+        const fareToCalculate = clientRequest.fare_assigned ?? clientRequest.fare_offered ?? 0;
+        const CANCELLATION_RATE = 0.17;
+        const cancellationFee = Number((fareToCalculate * CANCELLATION_RATE).toFixed(2));
         if (cancelledBy === 'CLIENT' && clientRequest.payment_method === 'CARD' && clientRequest.id_card) {
             const userCard = await prisma.userCard.findUnique({
                 where: { id: clientRequest.id_card }
@@ -466,7 +539,7 @@ export const updateStatus = async (data: UpdateClientRequestInput & { cancelled_
         }
     }
     return updatedClientRequest;
-};
+}; */
 export const updateClientRating = async (data: UpdateClientRatingInput) => {
     const clientRequest = await prisma.clientRequests.findUnique({
         where: { id: data.id }
