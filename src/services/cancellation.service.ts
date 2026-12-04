@@ -1,6 +1,6 @@
 import prisma from '../database/prismaClient.js';
 import { AppError } from '../utils/AppError.js';
-import { processCardPayment, refundCardPayment } from './PaymentService.js';
+import { refundCardPayment } from './PaymentService.js';
 import type { CancelTripInput } from '../validators/cancellation.validator.js';
 
 export const cancelTrip = async (data: CancelTripInput) => {
@@ -22,30 +22,13 @@ export const cancelTrip = async (data: CancelTripInput) => {
             const totalFare = trip.fare_assigned ?? trip.fare_offered ?? 0;
             const CANCELLATION_RATE = 0.17; 
             const cancellationFee = Number((totalFare * CANCELLATION_RATE).toFixed(2));
+            const refundAmount = Number((totalFare - cancellationFee).toFixed(2));
             if (data.cancelled_by === 'CLIENT') {
                 if (trip.payment_method === 'CARD' && trip.payment_status === 'PAID' && trip.payment_id) {
                     try {
-                        await refundCardPayment(trip.payment_id);
+                        await refundCardPayment(trip.payment_id, refundAmount);
                     } catch (refundErr) {
-                        console.error("⚠️ Error devolviendo el dinero total del viaje al cliente:", refundErr);
-                    }
-                }
-                if (trip.payment_method === 'CARD' && trip.id_card) {
-                    const userCard = await tx.userCard.findUnique({
-                        where: { id: trip.id_card }
-                    });
-                    if (userCard) {
-                        try {
-                            await processCardPayment({
-                                token: userCard.card_token,
-                                paymentMethodId: userCard.brand.toLowerCase(),
-                                transactionAmount: cancellationFee,
-                                payerEmail: trip.client.email,
-                                description: `Penalización por cancelación de viaje DogU #${trip.id} (17%)`
-                            });
-                        } catch (paymentErr) {
-                            console.error("⚠️ No se pudo cobrar la penalización del 17% a la tarjeta del cliente:", paymentErr);
-                        }
+                        console.error(`⚠️ Error devolviendo el 83% ($${refundAmount}) del viaje al cliente:`, refundErr);
                     }
                 }
             } else if (data.cancelled_by === 'DRIVER' && trip.id_driver_assigned) {

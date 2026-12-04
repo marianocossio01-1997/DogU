@@ -361,11 +361,12 @@ export const initializaSocket = (server: Httpserver) => {
                     const fareToCalculate = trip.fare_assigned ?? trip.fare_offered ?? 0;
                     const CANCELLATION_RATE = 0.17;
                     const cancellationFee = Number((fareToCalculate * CANCELLATION_RATE).toFixed(2));
+                    const refundAmount = Number((fareToCalculate - cancellationFee).toFixed(2));
                     if (cancelledBy === "CLIENT" && trip.payment_method === 'CARD' && trip.payment_status === 'PAID' && trip.payment_id) {
                         try {
-                            await DriverWalletService.refundCardPayment(trip.payment_id);
+                            await DriverWalletService.refundCardPayment(trip.payment_id, refundAmount);
                         } catch (refundErr) {
-                            console.error("⚠️ Error devolviendo el dinero en Socket:", refundErr);
+                            console.error("⚠️ Error devolviendo el 83% en Socket:", refundErr);
                         }
                     }
                     const updatedTrip = await tx.clientRequests.update({
@@ -378,7 +379,6 @@ export const initializaSocket = (server: Httpserver) => {
                             payment_status: trip.payment_status === 'PAID' ? 'REFUNDED' : trip.payment_status
                         }
                     });
-
                     let newDriverWalletBalance: number | null = null;
                     if (trip.id_driver_assigned && cancelledBy === "DRIVER") {
                         const driverWallet = await tx.driverWallet.findUnique({
@@ -403,7 +403,6 @@ export const initializaSocket = (server: Httpserver) => {
                     }
                     return { updatedTrip, cancellationFee, newDriverWalletBalance, idDriverAssigned: trip.id_driver_assigned };
                 });
-
                 const cancelPayload = {
                     id_client_request: idClientRequest,
                     id: idClientRequest,

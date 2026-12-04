@@ -1,3 +1,4 @@
+import axios from 'axios';
 import { MercadoPagoConfig, Payment, PaymentRefund } from 'mercadopago';
 
 interface CardPaymentInput {
@@ -58,31 +59,24 @@ export const processCardPayment = async ({
     throw new Error(detailMessage);
   }
 };
-export const refundCardPayment = async (paymentId: string | number) => {
-  try {
-    const accessToken = process.env.MP_ACCESS_TOKEN;
-    if (!accessToken) {
-      throw new Error("🚨 MP_ACCESS_TOKEN no está configurado en Railway.");
+export const refundCardPayment = async (paymentId: string, amount?: number) => {
+    try {
+        const mpAccessToken = process.env.MP_ACCESS_TOKEN;
+        if (!mpAccessToken) return;
+        const bodyPayload = amount ? { amount } : {};
+        await axios.post(
+            `https://api.mercadopago.com/v1/payments/${paymentId}/refunds`,
+            bodyPayload,
+            {
+                headers: {
+                    'Authorization': `Bearer ${mpAccessToken}`,
+                    'Content-Type': 'application/json'
+                }
+            }
+        );
+    } catch (e: any) {
+        console.error("🚨 Error en Mercado Pago Refund:", e?.response?.data || e?.message);
     }
-    const client = new MercadoPagoConfig({ 
-      accessToken: accessToken.trim(),
-      options: {
-        timeout: 5000
-      }
-    });
-    const refund = new PaymentRefund(client);
-    const response = await refund.create({
-      payment_id: Number(paymentId)
-    });
-    return response;
-  } catch (error: any) {
-    console.error('🚨 Error al efectuar reembolso en Mercado Pago:', error?.cause || error);
-    const detailMessage = 
-      error?.cause?.[0]?.description || 
-      error?.message || 
-      'No se pudo procesar el reembolso de la tarjeta';
-    throw new Error(detailMessage);
-  }
 };
 
 
