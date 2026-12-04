@@ -361,86 +361,6 @@ export const initializaSocket = (server: Httpserver) => {
                     const fareToCalculate = trip.fare_assigned ?? trip.fare_offered ?? 0;
                     const CANCELLATION_RATE = 0.17;
                     const cancellationFee = Number((fareToCalculate * CANCELLATION_RATE).toFixed(2));
-                    const refundAmount = Number((fareToCalculate - cancellationFee).toFixed(2));
-                    if (cancelledBy === "CLIENT" && trip.payment_method === 'CARD' && trip.payment_status === 'PAID' && trip.payment_id) {
-                        try {
-                            await DriverWalletService.refundCardPayment(trip.payment_id, refundAmount);
-                        } catch (refundErr) {
-                            console.error("⚠️ Error devolviendo el 83% en Socket:", refundErr);
-                        }
-                    }
-                    const updatedTrip = await tx.clientRequests.update({
-                        where: { id: idClientRequest },
-                        data: {
-                            status: "CANCELLED",
-                            cancelled_by: cancelledBy,
-                            cancellation_reason: cancellationReason,
-                            cancellation_fee: cancellationFee,
-                            payment_status: trip.payment_status === 'PAID' ? 'REFUNDED' : trip.payment_status
-                        }
-                    });
-                    let newDriverWalletBalance: number | null = null;
-                    if (trip.id_driver_assigned && cancelledBy === "DRIVER") {
-                        const driverWallet = await tx.driverWallet.findUnique({
-                            where: { id_driver: trip.id_driver_assigned }
-                        });
-                        if (driverWallet) {
-                            const updatedWallet = await tx.driverWallet.update({
-                                where: { id_driver: trip.id_driver_assigned },
-                                data: { balance: { decrement: cancellationFee } }
-                            });
-                            newDriverWalletBalance = updatedWallet.balance;
-                            await tx.walletTransaction.create({
-                                data: {
-                                    id_driver_wallet: trip.id_driver_assigned,
-                                    id_client_request: trip.id,
-                                    amount: -cancellationFee,
-                                    type: TransactionType.CANCELLATION_FEE,
-                                    description: `Penalización por cancelación de viaje #${trip.id} (17%)`
-                                }
-                            });
-                        }
-                    }
-                    return { updatedTrip, cancellationFee, newDriverWalletBalance, idDriverAssigned: trip.id_driver_assigned };
-                });
-                const cancelPayload = {
-                    id_client_request: idClientRequest,
-                    id: idClientRequest,
-                    status: "CANCELLED",
-                    cancelled_by: cancelledBy,
-                    cancellation_reason: cancellationReason,
-                    cancellation_fee: result.cancellationFee
-                };
-                io.emit("client_request_cancelled", cancelPayload);
-                io.emit(`new_status_trip/${idClientRequest}`, cancelPayload);
-                if (result.idDriverAssigned && result.newDriverWalletBalance !== null) {
-                    io.emit(`wallet_updated/${result.idDriverAssigned}`, {
-                        id_driver: result.idDriverAssigned,
-                        new_balance: result.newDriverWalletBalance
-                    });
-                }
-            } catch (error) {
-                console.error("🚨 Error al procesar 'cancel_client_request' en Socket:", error);
-            }
-        });
-        /* socket.on("cancel_client_request", async (data: any) => {
-            try {
-                const idClientRequest = Number(data?.id_client_request || data?.idClientRequest || data?.id);
-                const cancelledBy: "CLIENT" | "DRIVER" = data?.cancelled_by || data?.cancelledBy || "CLIENT";
-                const cancellationReason = data?.cancellation_reason || data?.cancellationReason || "Cancelado desde la aplicación";
-                if (!idClientRequest) {
-                    console.warn("⚠️ Evento 'cancel_client_request' recibido sin id_client_request válido");
-                    return;
-                }
-                console.log(`❌ Cancelando viaje #${idClientRequest} por ${cancelledBy}...`);
-                const result = await prisma.$transaction(async (tx) => {
-                    const trip = await tx.clientRequests.findUnique({
-                        where: { id: idClientRequest }
-                    });
-                    if (!trip) throw new Error("El viaje no existe");
-                    const fareToCalculate = trip.fare_assigned ?? trip.fare_offered ?? 0;
-                    const CANCELLATION_RATE = 0.17;
-                    const cancellationFee = Number((fareToCalculate * CANCELLATION_RATE).toFixed(2));
                     const updatedTrip = await tx.clientRequests.update({
                         where: { id: idClientRequest },
                         data: {
@@ -517,7 +437,7 @@ export const initializaSocket = (server: Httpserver) => {
                     cancelled_by: data?.cancelled_by || "CLIENT"
                 });
             }
-        }); */
+        });
         socket.on("new_driver_offer", async (data: any) => {
             try {
                 if (!data?.id_client_request) {
