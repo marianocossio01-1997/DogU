@@ -29,14 +29,13 @@ export const processCardPayment = async ({
     }
     const client = new MercadoPagoConfig({ 
       accessToken: accessToken.trim(),
-      options: {
-        timeout: 5000
-      }
+      options: { timeout: 5000 }
     });
     const payment = new Payment(client);
     let mpPaymentMethodId = paymentMethodId.toLowerCase();
     if (mpPaymentMethodId === 'mastercard') mpPaymentMethodId = 'master';
     if (mpPaymentMethodId === 'card') mpPaymentMethodId = 'visa';
+
     const bodyData: Record<string, any> = {
       token,
       payment_method_id: mpPaymentMethodId,
@@ -66,24 +65,26 @@ export const refundCardPayment = async (paymentId: string, amount?: number) => {
     try {
         const mpAccessToken = process.env.MP_ACCESS_TOKEN;
         if (!mpAccessToken) {
-          console.error("🚨 MP_ACCESS_TOKEN no configurado para reembolsos.");
-          return;
+            console.error("🚨 MP_ACCESS_TOKEN no configurado para reembolsos.");
+            return;
         }
-        const bodyPayload = amount ? { amount: Number(amount) } : {};
-
-        await axios.post(
+        const bodyPayload = amount && amount > 0 ? { amount: Number(amount) } : {};
+        const response = await axios.post(
             `https://api.mercadopago.com/v1/payments/${paymentId}/refunds`,
             bodyPayload,
             {
                 headers: {
-                  'Authorization': `Bearer ${mpAccessToken.trim()}`,
-                  'Content-Type': 'application/json'
+                    'Authorization': `Bearer ${mpAccessToken.trim()}`,
+                    'Content-Type': 'application/json',
+                    'X-Idempotency-Key': `refund_${paymentId}_${amount || 'full'}_${Date.now()}`
                 }
             }
         );
-        console.log(`✅ Reembolso de $${amount ?? 'TOTAL'} procesado correctamente para el pago #${paymentId}`);
+        console.log(`✅ Reembolso exitoso en Mercado Pago para Pago #${paymentId}. Monto devuelto: $${amount ?? '100% (TOTAL)'}`, response.data);
+        return response.data;
     } catch (e: any) {
-        console.error("🚨 Error en Mercado Pago Refund:", e?.response?.data || e?.message);
+        console.error("🚨 Error ejecutando Refund en Mercado Pago:", e?.response?.data || e?.message);
+        throw new Error(`Error en Mercado Pago Refund: ${JSON.stringify(e?.response?.data || e?.message)}`);
     }
 };
 

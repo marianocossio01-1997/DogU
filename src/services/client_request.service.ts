@@ -13,6 +13,7 @@ import type {
 import type { ClientRequestStatus } from '../generated/prisma/enums.js';
 import { getIO } from '../sockets/socketHandler.js';
 import { TransactionType } from '@prisma/client';
+import { cancelTrip } from './cancellation.service.js';
 
 const normalizeBigInt = (obj: any) => JSON.parse(
     JSON.stringify(obj, (_, value) => typeof value === 'bigint' ? Number(value) : value)
@@ -341,86 +342,45 @@ export const assignDriver = async (data: AssignDriverInput) => {
 };
 export const updateStatus = async (data: UpdateClientRequestInput & { cancelled_by?: 'CLIENT' | 'DRIVER', cancellation_reason?: string }) => {
     const clientRequest = await prisma.clientRequests.findUnique({
-        where: { id: data.id },
-        include: { client: true }
+        where: { id: data.id }
     });
     if (!clientRequest) {
         throw new AppError(`La solicitud de viaje no existe`, 404);
     }
     const newStatus = data.status as ClientRequestStatus;
     if (newStatus === 'CANCELLED') {
-        const cancelledBy = data.cancelled_by || 'CLIENT';
-        const cancellationReason = data.cancellation_reason || 'Cancelado por el usuario';
-        const fareToCalculate = clientRequest.fare_assigned ?? clientRequest.fare_offered ?? 0;
-        const CANCELLATION_RATE = 0.17;
-        const cancellationFee = Number((fareToCalculate * CANCELLATION_RATE).toFixed(2));
-        if (cancelledBy === 'CLIENT') {
-            const refundAmount = Number((fareToCalculate - cancellationFee).toFixed(2));
-            if (clientRequest.payment_method === 'CARD' && clientRequest.payment_status === 'PAID' && clientRequest.payment_id) {
-                try {
-                    await refundCardPayment(clientRequest.payment_id, refundAmount);
-                } catch (refundErr) {
-                    console.error(`⚠️ Error reembolsando 83% ($${refundAmount}):`, refundErr);
-                }
-            }
-        } else if (cancelledBy === 'DRIVER') {
-            if (clientRequest.payment_method === 'CARD' && clientRequest.payment_status === 'PAID' && clientRequest.payment_id) {
-                try {
-                    await refundCardPayment(clientRequest.payment_id, fareToCalculate);
-                } catch (refundErr) {
-                    console.error(`⚠️ Error reembolsando 100% ($${fareToCalculate}):`, refundErr);
-                }
-            }
-        }
-        const updatedClientRequest = await prisma.clientRequests.update({
-            where: { id: data.id },
-            data: {
-                status: 'CANCELLED',
-                cancelled_by: cancelledBy,
-                cancellation_reason: cancellationReason,
-                cancellation_fee: cancellationFee,
-                payment_status: clientRequest.payment_status === 'PAID' ? 'REFUNDED' : clientRequest.payment_status
-            }
+        return await cancelTrip({
+            id_client_request: data.id,
+            cancelled_by: data.cancelled_by || 'CLIENT',
+            cancellation_reason: data.cancellation_reason || 'Cancelado desde la aplicación'
         });
-        if (clientRequest.id_driver_assigned && cancelledBy === 'DRIVER') {
-            const driverWallet = await prisma.driverWallet.findUnique({
-                where: { id_driver: clientRequest.id_driver_assigned }
-            });
-            if (driverWallet) {
-                const wallet = await prisma.driverWallet.update({
-                    where: { id_driver: clientRequest.id_driver_assigned },
-                    data: { balance: { decrement: cancellationFee } }
-                });
-                await prisma.walletTransaction.create({
-                    data: {
-                        id_driver_wallet: clientRequest.id_driver_assigned,
-                        id_client_request: clientRequest.id,
-                        amount: -cancellationFee,
-                        type: TransactionType.CANCELLATION_FEE,
-                        description: `Penalización por cancelación de viaje #${clientRequest.id} (17%)`
-                    }
-                });
-                try {
-                    const io = getIO();
-                    io.emit(`wallet_updated/${clientRequest.id_driver_assigned}`, {
-                        id_driver: clientRequest.id_driver_assigned,
-                        new_balance: Number(wallet.balance)
-                    });
-                } catch (socketErr) {
-                    console.warn("⚠️ Error emitiendo evento de billetera en Socket:", socketErr);
-                }
-            }
-        }
+    }
+    const updatedClientRequest = await prisma.clientRequests.update({
+        where: { id: data.id },
+        data: { status: newStatus }
+    });
+    if (newStatus === 'FINISHED' && updatedClientRequest.id_driver_assigned) {
+        const totalFare = updatedClientRequest.fare_assigned ?? updatedClientRequest.fare_offered;
+        const driverId = updatedClientRequest.id_driver_assigned;
+        const paymentResult = await DriverWalletService.processTripPayment({
+            id_client_request: updatedClientRequest.id,
+            id_driver: driverId,
+            total_fare: totalFare,
+            payment_method: updatedClientRequest.payment_method
+        });
         try {
             const io = getIO();
-            io.emit(`new_status_trip/${data.id}`, updatedClientRequest);
-            io.emit("client_request_cancelled", updatedClientRequest);
-        } catch (socketErr) {
-            console.warn("⚠️ Error emitiendo cambio de estado a cancelado:", socketErr);
+            const newBalance = paymentResult.wallet?.balance ?? 0;
+            io.emit(`wallet_updated/${driverId}`, {
+                id_driver: driverId,
+                new_balance: Number(newBalance)
+            });
+        } catch (err) {
+            console.warn("⚠️ No se pudo emitir evento 'wallet_updated' por Socket:", err);
         }
-        return updatedClientRequest;
     }
-}    
+    return updatedClientRequest;
+};
     /* if (newStatus === 'CANCELLED') {
         const cancelledBy = data.cancelled_by || 'CLIENT';
         const cancellationReason = data.cancellation_reason || 'Cancelado por el usuario';
