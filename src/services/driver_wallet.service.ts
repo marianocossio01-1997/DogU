@@ -162,9 +162,10 @@ export const requestWithdrawal = async (data: {
         const { id_driver, amount, notes, id_card } = data;
         const wallet = await getOrCreateWallet(id_driver);
         const targetDriverId = wallet.id_driver;
-        if (Number(wallet.balance) < amount) {
+        if (Number(wallet.balance) < (amount - 0.05)) {
             throw new AppError(`Saldo insuficiente. Tu saldo actual es de $${wallet.balance}`, 400);
         }
+        const safeAmount = amount > wallet.balance ? wallet.balance : amount;
         let mpTransferId = 'MANUAL_OR_CARD_TRANSFER';
         if (wallet.cbu_cvu || wallet.alias) {
             try {
@@ -173,7 +174,7 @@ export const requestWithdrawal = async (data: {
                     const transferResponse = await axios.post(
                         'https://api.mercadopago.com/v1/transfers',
                         {
-                            amount: amount,
+                            amount: safeAmount,
                             description: `Retiro de ganancias DogU para conductor #${targetDriverId}`,
                             receiver_allocation: {
                                 ...(wallet.cbu_cvu ? { cbu: wallet.cbu_cvu } : { alias: wallet.alias })
@@ -200,7 +201,7 @@ export const requestWithdrawal = async (data: {
                 where: { id_driver: targetDriverId },
                 data: {
                     balance: {
-                        decrement: amount
+                        decrement: safeAmount
                     }
                 }
             });
@@ -208,7 +209,7 @@ export const requestWithdrawal = async (data: {
                 data: {
                     id_driver_wallet: targetDriverId,
                     id_card: id_card ?? null,
-                    amount: amount,
+                    amount: safeAmount,
                     notes: notes ? `${notes} (Ref: ${mpTransferId})` : `Ref: ${mpTransferId}`,
                     status: WithdrawalStatus.APPROVED
                 }
@@ -216,9 +217,9 @@ export const requestWithdrawal = async (data: {
             const transaction = await tx.walletTransaction.create({
                 data: {
                     id_driver_wallet: targetDriverId,
-                    amount: -amount,
+                    amount: -safeAmount,
                     type: TransactionType.WITHDRAWAL,
-                    description: `Retiro de ganancias procesado ($${amount})`
+                    description: `Retiro de ganancias procesado ($${safeAmount})`
                 }
             });
             return {
@@ -236,10 +237,46 @@ export const requestWithdrawal = async (data: {
         } catch (socketErr) {
             console.warn("⚠️ No se pudo emitir por socket:", socketErr);
         }
+
         return result;
     } catch (e: any) {
         if (e instanceof AppError) throw e;
         throw new AppError(`Error al procesar el retiro: ${e.message || e}`, 500);
+    }
+};
+
+export const updateBankDetails = async (
+    id_driver: number,
+    data: {
+        bank_name: string;
+        cbu_cvu?: string;
+        alias?: string;
+        account_holder_name: string;
+        tax_id: string;
+    }
+) => {
+    try {
+        return await prisma.driverWallet.upsert({
+            where: { id_driver },
+            update: {
+                bank_name: data.bank_name,
+                cbu_cvu: data.cbu_cvu || null,
+                alias: data.alias || null,
+                account_holder_name: data.account_holder_name,
+                tax_id: data.tax_id,
+            },
+            create: {
+                id_driver,
+                balance: 0.0,
+                bank_name: data.bank_name,
+                cbu_cvu: data.cbu_cvu || null,
+                alias: data.alias || null,
+                account_holder_name: data.account_holder_name,
+                tax_id: data.tax_id,
+            },
+        });
+    } catch (e: any) {
+        throw new AppError(`Error al guardar datos bancarios: ${e.message || e}`, 500);
     }
 };
 export const getWithdrawalHistory = async (id_driver: number) => {
@@ -302,7 +339,6 @@ export const addTransaction = async (data: {
         throw new AppError(`Error al agregar la transacción: ${e.message || e}`, 500);
     }
 };
-
 
 
 /* import { PaymentMethod, TransactionType, WithdrawalStatus } from '@prisma/client';
