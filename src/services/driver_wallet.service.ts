@@ -157,6 +157,104 @@ export const requestWithdrawal = async (data: {
     notes?: string;
 }) => {
     try {
+        const { id_driver, amount, notes, id_card } = data;
+        const wallet = await getOrCreateWallet(id_driver);
+        const targetDriverId = wallet.id_driver;
+        if (Number(wallet.balance) < amount) {
+            throw new AppError('Saldo insuficiente para realizar el retiro', 400);
+        }
+        const driverUser = await prisma.user.findUnique({
+            where: { id: targetDriverId }
+        });
+        const targetAccount = wallet.cbu_cvu || wallet.alias;
+        let mpTransferId = `SIMULATED_${Date.now()}`;
+        if (targetAccount) {
+            try {
+                const mpAccessToken = process.env.MP_ACCESS_TOKEN;
+                if (!mpAccessToken) {
+                    throw new AppError('Error de configuración en el servidor (MP_ACCESS_TOKEN no definido)', 500);
+                }
+                const transferResponse = await axios.post(
+                    'https://api.mercadopago.com/v1/transfers',
+                    {
+                        amount: amount,
+                        description: `Retiro de ganancias DogU para conductor #${targetDriverId}`,
+                        receiver_allocation: {
+                            ...(wallet.cbu_cvu ? { cbu: wallet.cbu_cvu } : { alias: wallet.alias })
+                        }
+                    },
+                    {
+                        headers: {
+                            'Authorization': `Bearer ${mpAccessToken.trim()}`,
+                            'Content-Type': 'application/json',
+                            'X-Idempotency-Key': `withdrawal_${targetDriverId}_${Date.now()}`
+                        }
+                    }
+                );
+                if (transferResponse.data && transferResponse.data.id) {
+                    mpTransferId = transferResponse.data.id.toString();
+                }
+            } catch (mpError: any) {
+                console.error("🚨 Error ejecutando la transferencia en Mercado Pago:", mpError?.response?.data || mpError?.message);
+                throw new AppError(
+                    `No se pudo procesar la transferencia: ${mpError?.response?.data?.message || 'Revisá tus credenciales y datos bancarios.'}`,
+                    400
+                );
+            }
+        }
+        const result = await prisma.$transaction(async (tx) => {
+            const updatedWallet = await tx.driverWallet.update({
+                where: { id_driver: targetDriverId },
+                data: {
+                    balance: {
+                        decrement: amount
+                    }
+                }
+            });
+            const withdrawal = await tx.withdrawalRequest.create({
+                data: {
+                    id_driver_wallet: targetDriverId,
+                    id_card: id_card ?? null,
+                    amount: amount,
+                    notes: notes ? `${notes} (Transfer ID: ${mpTransferId})` : `Transfer ID: ${mpTransferId}`,
+                    status: WithdrawalStatus.APPROVED
+                }
+            });
+            const transaction = await tx.walletTransaction.create({
+                data: {
+                    id_driver_wallet: targetDriverId,
+                    amount: -amount,
+                    type: TransactionType.WITHDRAWAL,
+                    description: `Retiro acreditado a la cuenta ($${amount})`
+                }
+            });
+            return {
+                new_balance: updatedWallet.balance,
+                withdrawal,
+                transaction
+            };
+        });
+        try {
+            getIO().emit(`wallet_updated/${targetDriverId}`, {
+                id_driver: targetDriverId,
+                new_balance: Number(result.new_balance)
+            });
+        } catch (socketErr) {
+            console.warn("⚠️ No se pudo emitir evento por Socket:", socketErr);
+        }
+        return result;
+    } catch (e: any) {
+        if (e instanceof AppError) throw e;
+        throw new AppError(`Error al procesar el retiro: ${e.message || e}`, 500);
+    }
+};
+/* export const requestWithdrawal = async (data: {
+    id_driver: number;
+    amount: number;
+    id_card?: number;
+    notes?: string;
+}) => {
+    try {
         const { id_driver, amount, notes } = data;
         const wallet = await getOrCreateWallet(id_driver);
         const targetDriverId = wallet.id_driver;
@@ -248,7 +346,7 @@ export const requestWithdrawal = async (data: {
         if (e instanceof AppError) throw e;
         throw new AppError(`Error al procesar el retiro automático: ${e.message || e}`, 500);
     }
-};
+}; */
 export const getWithdrawalHistory = async (id_driver: number) => {
     try {
         const wallet = await getOrCreateWallet(id_driver);
