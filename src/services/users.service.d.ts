@@ -1,4 +1,5 @@
 import type { UpdateUserInput } from "../validators/user.validator.js";
+
 export declare const update: (id: number, data: UpdateUserInput, file?: Express.Multer.File) => Promise<{
     image: string | null;
     roles: {

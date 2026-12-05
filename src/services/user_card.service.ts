@@ -1,4 +1,53 @@
 import prisma from '../database/prismaClient.js';
+import { getOrCreateMpCustomer, saveCustomerCardInMp } from './PaymentService.js';
+import { AppError } from '../utils/AppError.js';
+
+export const createCard = async (data: {
+  id_user: number;
+  card_holder_name: string;
+  last_4: string;
+  brand: string;
+  expiration_month: number;
+  expiration_year: number;
+  card_token: string; 
+  is_default?: boolean;
+}) => {
+  const user = await prisma.user.findUnique({ where: { id: data.id_user } });
+  if (!user) throw new AppError('Usuario no encontrado', 404);
+  let customerId = user.customer_id_mp;
+  if (!customerId) {
+    customerId = await getOrCreateMpCustomer(user.email, user.fullname);
+    await prisma.user.update({
+      where: { id: user.id },
+      data: { customer_id_mp: customerId }
+    });
+  }
+  const mpCard = await saveCustomerCardInMp(customerId, data.card_token);
+  const permanentCardToken = mpCard.id; 
+  if (data.is_default) {
+    await prisma.userCard.updateMany({
+      where: { id_user: data.id_user },
+      data: { is_default: false }
+    });
+  }
+  const newCard = await prisma.userCard.create({
+    data: {
+      id_user: data.id_user,
+      card_holder_name: data.card_holder_name,
+      last_4: data.last_4,
+      brand: data.brand,
+      expiration_month: data.expiration_month,
+      expiration_year: data.expiration_year,
+      card_token: permanentCardToken, 
+      is_default: data.is_default ?? false,
+    }
+  });
+  return newCard;
+};
+
+
+
+/* import prisma from '../database/prismaClient.js';
 import { AppError } from '../utils/AppError.js';
 
 export const createCard = async (data: {
@@ -114,4 +163,4 @@ export const deleteCard = async (id_card: number, id_user: number) => {
     } catch (e) {
         throw new AppError(`Error al eliminar la tarjeta: ${e}`, 500);
     }
-};
+}; */
