@@ -14,16 +14,23 @@ export const createCard = async (data: {
 }) => {
   const user = await prisma.user.findUnique({ where: { id: data.id_user } });
   if (!user) throw new AppError('Usuario no encontrado', 404);
-  let customerId = user.customer_id_mp;
-  if (!customerId) {
-    customerId = await getOrCreateMpCustomer(user.email, user.fullname);
-    await prisma.user.update({
-      where: { id: user.id },
-      data: { customer_id_mp: customerId }
-    });
+  let permanentCardToken = data.card_token;
+  try {
+    let customerId = user.customer_id_mp;
+    if (!customerId) {
+      customerId = await getOrCreateMpCustomer(user.email, user.fullname);
+      await prisma.user.update({
+        where: { id: user.id },
+        data: { customer_id_mp: customerId }
+      });
+    }
+    const mpCard = await saveCustomerCardInMp(customerId, data.card_token);
+    if (mpCard && mpCard.id) {
+      permanentCardToken = mpCard.id;
+    }
+  } catch (mpError) {
+    console.warn("⚠️ No se pudo vincular al Customer de MP, utilizando token directo:", mpError);
   }
-  const mpCard = await saveCustomerCardInMp(customerId, data.card_token);
-  const permanentCardToken = mpCard.id; 
   if (data.is_default) {
     await prisma.userCard.updateMany({
       where: { id_user: data.id_user },

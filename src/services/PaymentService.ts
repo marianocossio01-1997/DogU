@@ -23,20 +23,24 @@ export const getOrCreateMpCustomer = async (email: string, fullname: string): Pr
       'Authorization': `Bearer ${mpAccessToken.trim()}`,
       'Content-Type': 'application/json',
     };
+    const cleanEmail = email.trim().toLowerCase();
     const searchResponse = await axios.get(
-      `https://api.mercadopago.com/v1/customers/search?email=${encodeURIComponent(email)}`,
+      `https://api.mercadopago.com/v1/customers/search?email=${encodeURIComponent(cleanEmail)}`,
       { headers }
     );
 
     if (searchResponse.data.results && searchResponse.data.results.length > 0) {
       return searchResponse.data.results[0].id;
     }
+    const nameParts = fullname.trim().split(' ');
+    const firstName = nameParts[0] || 'Usuario';
+    const lastName = nameParts.slice(1).join(' ') || 'DogU';
     const createResponse = await axios.post(
       'https://api.mercadopago.com/v1/customers',
       {
-        email,
-        first_name: fullname.split(' ')[0] || fullname,
-        last_name: fullname.split(' ').slice(1).join(' ') || '',
+        email: cleanEmail,
+        first_name: firstName,
+        last_name: lastName,
       },
       { headers }
     );
@@ -90,7 +94,7 @@ export const processCardPayment = async ({
       options: { timeout: 5000 }
     });
     const payment = new Payment(client);
-  
+
     let mpPaymentMethodId = paymentMethodId.toLowerCase();
     if (mpPaymentMethodId === 'mastercard') mpPaymentMethodId = 'master';
     if (mpPaymentMethodId === 'card') mpPaymentMethodId = 'visa';
@@ -116,7 +120,6 @@ export const processCardPayment = async ({
     } else {
       throw new Error("Se requiere 'token' o la combinación de 'customerId' y 'cardToken' para cobrar.");
     }
-
     if (issuerId) {
       bodyData.issuer_id = issuerId;
     }
