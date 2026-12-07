@@ -1,4 +1,136 @@
+import axios from 'axios';
 import prisma from '../database/prismaClient.js';
+import { AppError } from '../utils/AppError.js';
+
+export const createCard = async (data: {
+    id_user: number;
+    card_holder_name: string;
+    last_4: string;
+    brand: string;
+    expiration_month: number;
+    expiration_year: number;
+    card_token: string;
+    is_default?: boolean;
+}) => {
+    try {
+        const { id_user, is_default, card_token } = data;
+        const mpAccessToken = process.env.MP_ACCESS_TOKEN;
+        if (!mpAccessToken) {
+            throw new AppError("🚨 MP_ACCESS_TOKEN no está configurado en el servidor.", 500);
+        }
+        const user = await prisma.user.findUnique({ where: { id: id_user } });
+        if (!user) {
+            throw new AppError("Usuario no encontrado", 404);
+        }
+        let customerId = user.customer_id_mp;
+        if (!customerId) {
+            const customerResponse = await axios.post(
+                'https://api.mercadopago.com/v1/customers',
+                { email: user.email },
+                {
+                    headers: {
+                        'Authorization': `Bearer ${mpAccessToken.trim()}`,
+                        'Content-Type': 'application/json'
+                    }
+                }
+            );
+            customerId = customerResponse.data.id;
+
+            await prisma.user.update({
+                where: { id: id_user },
+                data: { customer_id_mp: customerId }
+            });
+        }
+        const saveCardResponse = await axios.post(
+            `https://api.mercadopago.com/v1/customers/${customerId}/cards`,
+            { token: card_token },
+            {
+                headers: {
+                    'Authorization': `Bearer ${mpAccessToken.trim()}`,
+                    'Content-Type': 'application/json'
+                }
+            }
+        );
+        const permanentCardId = saveCardResponse.data.id;
+        const existingCardsCount = await prisma.userCard.count({
+            where: { id_user }
+        });
+        const shouldBeDefault = existingCardsCount === 0 || is_default === true;
+        return await prisma.$transaction(async (tx) => {
+            if (shouldBeDefault) {
+                await tx.userCard.updateMany({
+                    where: { id_user },
+                    data: { is_default: false }
+                });
+            }
+            return await tx.userCard.create({
+                data: {
+                    id_user: data.id_user,
+                    card_holder_name: data.card_holder_name,
+                    last_4: data.last_4,
+                    brand: data.brand.toUpperCase(),
+                    expiration_month: data.expiration_month,
+                    expiration_year: data.expiration_year,
+                    card_token: String(permanentCardId),
+                    is_default: shouldBeDefault
+                }
+            });
+        });
+    } catch (e: any) {
+        console.error("🚨 Error guardando tarjeta Customer MP:", e?.response?.data || e?.message);
+        const detail = e?.response?.data?.message || e?.message || e;
+        throw new AppError(`Error al guardar tarjeta: ${detail}`, 500);
+    }
+};
+export const getCardsByUser = async (id_user: number) => {
+    return await prisma.userCard.findMany({
+        where: { id_user },
+        orderBy: [
+            { is_default: 'desc' },
+            { created_at: 'desc' }
+        ]
+    });
+};
+export const setDefaultCard = async (id_card: number, id_user: number) => {
+    const cardExists = await prisma.userCard.findFirst({
+        where: { id: id_card, id_user }
+    });
+    if (!cardExists) throw new AppError('Tarjeta no encontrada', 404);
+    return await prisma.$transaction(async (tx) => {
+        await tx.userCard.updateMany({
+            where: { id_user },
+            data: { is_default: false }
+        });
+        return await tx.userCard.update({
+            where: { id: id_card },
+            data: { is_default: true }
+        });
+    });
+};
+export const deleteCard = async (id_card: number, id_user: number) => {
+    const card = await prisma.userCard.findFirst({
+        where: { id: id_card, id_user }
+    });
+    if (!card) throw new AppError('Tarjeta no encontrada', 404);
+    return await prisma.$transaction(async (tx) => {
+        await tx.userCard.delete({ where: { id: id_card } });
+        if (card.is_default) {
+            const newest = await tx.userCard.findFirst({
+                where: { id_user },
+                orderBy: { created_at: 'desc' }
+            });
+            if (newest) {
+                await tx.userCard.update({
+                    where: { id: newest.id },
+                    data: { is_default: true }
+                });
+            }
+        }
+        return { message: "Tarjeta eliminada" };
+    });
+};
+
+/* import prisma from '../database/prismaClient.js';
 import { AppError } from '../utils/AppError.js';
 
 export const createCard = async (data: {
@@ -110,4 +242,4 @@ export const deleteCard = async (id_card: number, id_user: number) => {
     } catch (e) {
         throw new AppError(`Error al eliminar la tarjeta: ${e}`, 500);
     }
-};     
+};      */

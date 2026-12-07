@@ -2,7 +2,6 @@ import axios from 'axios';
 import prisma from '../database/prismaClient.js';
 import { AppError } from '../utils/AppError.js';
 import * as DriverWalletService from './driver_wallet.service.js';
-import { processCardPayment, refundCardPayment } from './PaymentService.js';
 import type {
     AssignDriverInput,
     CreateClientRequestInput,
@@ -14,6 +13,7 @@ import type { ClientRequestStatus } from '../generated/prisma/enums.js';
 import { getIO } from '../sockets/socketHandler.js';
 import { TransactionType } from '@prisma/client';
 import { cancelTrip } from './cancellation.service.js';
+import { processCardPayment } from './PaymentService.js';
 
 const normalizeBigInt = (obj: any) => JSON.parse(
     JSON.stringify(obj, (_, value) => typeof value === 'bigint' ? Number(value) : value)
@@ -295,36 +295,8 @@ export const assignDriver = async (data: AssignDriverInput) => {
             let mpBrand = userCard.brand.toLowerCase();
             if (mpBrand === 'mastercard') mpBrand = 'master';
             if (mpBrand === 'card') mpBrand = 'visa';
-
-            const mpAccessToken = process.env.MP_ACCESS_TOKEN;
-            if (!mpAccessToken) {
-                throw new AppError("🚨 MP_ACCESS_TOKEN no configurado en el servidor.", 500);
-            }
-            let tokenToUse = userCard.card_token;
-            if (customerIdMp) {
-                try {
-                    const tokenRes = await axios.post(
-                        'https://api.mercadopago.com/v1/card_tokens',
-                        {
-                            customer_id: customerIdMp,
-                            card_id: userCard.card_token
-                        },
-                        {
-                            headers: {
-                                'Authorization': `Bearer ${mpAccessToken.trim()}`,
-                                'Content-Type': 'application/json'
-                            }
-                        }
-                    );
-                    if (tokenRes.data?.id) {
-                        tokenToUse = tokenRes.data.id;
-                    }
-                } catch (tErr: any) {
-                    console.warn("⚠️ Intentando cobro con card_id directo Customer:", tErr?.response?.data || tErr?.message);
-                }
-            }
             const paymentResult: any = await processCardPayment({
-                token: tokenToUse,
+                token: userCard.card_token,
                 paymentMethodId: mpBrand,
                 transactionAmount: Number(totalFare),
                 payerEmail: clientUser.email,
@@ -883,3 +855,4 @@ export const getByDriverAssigned = async (id_driver_assigned: number) => {
     });
     return normalizeBigInt(formatted);
 };
+
