@@ -272,7 +272,6 @@ export const assignDriver = async (data: AssignDriverInput & { card_token?: stri
     const driverEarnings = totalFare * (1 - commissionRate);
     let paymentId: string | null = null;
     let paymentStatus: 'PENDING' | 'PAID' = 'PENDING';
-
     if (paymentMethod === 'CARD') {
         let userCard = null;
         if (data.id_card) {
@@ -295,14 +294,13 @@ export const assignDriver = async (data: AssignDriverInput & { card_token?: stri
             if (mpBrand === 'mastercard') mpBrand = 'master';
             if (mpBrand === 'card') mpBrand = 'visa';
             const tokenToPay = data.card_token || userCard?.card_token;
-
             if (!tokenToPay) {
-                throw new AppError('Token de pago no disponible.', 400);
+                throw new AppError('Token de tarjeta no válido.', 400);
             }
-            const paymentResult: any = await processCardPayment({
+            const paymentResult = await processCardPayment({
                 token: tokenToPay,
                 paymentMethodId: mpBrand,
-                transactionAmount: Number(totalFare),
+                transactionAmount: totalFare,
                 payerEmail: clientRequest.client.email,
                 description: `Viaje DogU #${clientRequest.id}`
             });
@@ -344,6 +342,7 @@ export const assignDriver = async (data: AssignDriverInput & { card_token?: stri
             payment_id: paymentId
         }
     });
+
     return await getByClientRequest(data.id);
 };
 /* export const assignDriver = async (data: AssignDriverInput) => {
