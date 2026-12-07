@@ -1,4 +1,3 @@
-import axios from 'axios';
 import prisma from '../database/prismaClient.js';
 import { AppError } from '../utils/AppError.js';
 
@@ -13,44 +12,7 @@ export const createCard = async (data: {
     is_default?: boolean;
 }) => {
     try {
-        const { id_user, is_default, card_token } = data;
-        const mpAccessToken = process.env.MP_ACCESS_TOKEN;
-        if (!mpAccessToken) {
-            throw new AppError("🚨 MP_ACCESS_TOKEN no está configurado en el servidor.", 500);
-        }
-        const user = await prisma.user.findUnique({ where: { id: id_user } });
-        if (!user) {
-            throw new AppError("Usuario no encontrado", 404);
-        }
-        let customerId = user.customer_id_mp;
-        if (!customerId) {
-            const customerResponse = await axios.post(
-                'https://api.mercadopago.com/v1/customers',
-                { email: user.email },
-                {
-                    headers: {
-                        'Authorization': `Bearer ${mpAccessToken.trim()}`,
-                        'Content-Type': 'application/json'
-                    }
-                }
-            );
-            customerId = customerResponse.data.id;
-            await prisma.user.update({
-                where: { id: id_user },
-                data: { customer_id_mp: customerId }
-            });
-        }
-        const saveCardResponse = await axios.post(
-            `https://api.mercadopago.com/v1/customers/${customerId}/cards`,
-            { token: card_token },
-            {
-                headers: {
-                    'Authorization': `Bearer ${mpAccessToken.trim()}`,
-                    'Content-Type': 'application/json'
-                }
-            }
-        );
-        const permanentCardId = saveCardResponse.data.id;
+        const { id_user, is_default } = data;
         const existingCardsCount = await prisma.userCard.count({
             where: { id_user }
         });
@@ -70,28 +32,25 @@ export const createCard = async (data: {
                     brand: data.brand.toUpperCase(),
                     expiration_month: data.expiration_month,
                     expiration_year: data.expiration_year,
-                    card_token: String(permanentCardId),
+                    card_token: data.card_token,
                     is_default: shouldBeDefault
                 }
             });
             return newCard;
         });
     } catch (e: any) {
-        console.error("🚨 Error al registrar tarjeta en Mercado Pago Customer:", e?.response?.data || e?.message);
-        const detail = e?.response?.data?.message || e?.message || e;
-        throw new AppError(`Error al guardar la tarjeta: ${detail}`, 500);
+        throw new AppError(`Error al guardar la tarjeta: ${e?.message || e}`, 500);
     }
 };
 export const getCardsByUser = async (id_user: number) => {
     try {
-        const cards = await prisma.userCard.findMany({
+        return await prisma.userCard.findMany({
             where: { id_user },
             orderBy: [
                 { is_default: 'desc' },
                 { created_at: 'desc' }
             ]
         });
-        return cards;
     } catch (e) {
         throw new AppError(`Error al obtener las tarjetas del usuario: ${e}`, 500);
     }
@@ -109,11 +68,10 @@ export const setDefaultCard = async (id_card: number, id_user: number) => {
                 where: { id_user },
                 data: { is_default: false }
             });
-            const updatedCard = await tx.userCard.update({
+            return await tx.userCard.update({
                 where: { id: id_card },
                 data: { is_default: true }
             });
-            return updatedCard;
         });
     } catch (e) {
         throw new AppError(`Error al establecer la tarjeta predeterminada: ${e}`, 500);
@@ -124,7 +82,6 @@ export const deleteCard = async (id_card: number, id_user: number) => {
         const card = await prisma.userCard.findFirst({
             where: { id: id_card, id_user }
         });
-
         if (!card) {
             throw new AppError('Tarjeta no encontrada o no pertenece al usuario', 404);
         }

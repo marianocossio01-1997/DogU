@@ -257,7 +257,7 @@ export const getByClientRequest = async (id: number) => {
     };
     return normalizeBigInt(formatted);
 };
-export const assignDriver = async (data: AssignDriverInput) => {
+export const assignDriver = async (data: AssignDriverInput & { card_token?: string }) => {
     const clientRequest = await prisma.clientRequests.findUnique({
         where: { id: data.id },
         include: { client: true }
@@ -265,8 +265,6 @@ export const assignDriver = async (data: AssignDriverInput) => {
     if (!clientRequest) {
         throw new AppError(`La solicitud de viaje no existe`, 404);
     }
-    const clientUser = clientRequest.client as any;
-    const customerIdMp: string | undefined = clientUser?.customer_id_mp || undefined;
     const paymentMethod = data.payment_method || clientRequest.payment_method || 'CASH';
     const totalFare = data.fare_assigned ?? clientRequest.fare_offered;
     const commissionRate = 0.27;
@@ -274,6 +272,7 @@ export const assignDriver = async (data: AssignDriverInput) => {
     const driverEarnings = totalFare * (1 - commissionRate);
     let paymentId: string | null = null;
     let paymentStatus: 'PENDING' | 'PAID' = 'PENDING';
+
     if (paymentMethod === 'CARD') {
         let userCard = null;
         if (data.id_card) {
@@ -288,49 +287,25 @@ export const assignDriver = async (data: AssignDriverInput) => {
                 where: { id_user: clientRequest.id_client }
             });
         }
-        if (!userCard) {
+        if (!userCard && !data.card_token) {
             throw new AppError('No tienes una tarjeta seleccionada para realizar el pago.', 400);
         }
         try {
-            let mpBrand = userCard.brand.toLowerCase();
+            let mpBrand = userCard ? userCard.brand.toLowerCase() : 'visa';
             if (mpBrand === 'mastercard') mpBrand = 'master';
             if (mpBrand === 'card') mpBrand = 'visa';
-            const mpAccessToken = process.env.MP_ACCESS_TOKEN;
-            if (!mpAccessToken) {
-                throw new AppError("🚨 MP_ACCESS_TOKEN no configurado en el servidor.", 500);
+            const tokenToPay = data.card_token || userCard?.card_token;
+
+            if (!tokenToPay) {
+                throw new AppError('Token de pago no disponible.', 400);
             }
-            let freshToken = userCard.card_token;
-            if (customerIdMp) {
-                try {
-                    const tokenResponse = await axios.post(
-                        'https://api.mercadopago.com/v1/card_tokens',
-                        {
-                            customer_id: customerIdMp,
-                            card_id: userCard.card_token
-                        },
-                        {
-                            headers: {
-                                'Authorization': `Bearer ${mpAccessToken.trim()}`,
-                                'Content-Type': 'application/json'
-                            }
-                        }
-                    );
-                    if (tokenResponse.data?.id) {
-                        freshToken = tokenResponse.data.id;
-                    }
-                } catch (tErr: any) {
-                    console.warn("⚠️ No se pudo generar token fresco de customer MP, reintentando cobro directo:", tErr?.response?.data || tErr?.message);
-                }
-            }
-            const paymentInput = {
-                token: freshToken,
+            const paymentResult: any = await processCardPayment({
+                token: tokenToPay,
                 paymentMethodId: mpBrand,
                 transactionAmount: Number(totalFare),
-                payerEmail: String(clientUser?.email || ''),
-                description: `Viaje DogU #${clientRequest.id}`,
-                customerId: customerIdMp
-            };
-            const paymentResult: any = await processCardPayment(paymentInput as any);
+                payerEmail: clientRequest.client.email,
+                description: `Viaje DogU #${clientRequest.id}`
+            });
             if (paymentResult.status !== 'approved') {
                 let rejectionReason = 'La tarjeta no pudo ser procesada.';
                 if (paymentResult.status_detail === 'cc_rejected_insufficient_amount') {
