@@ -266,7 +266,7 @@ export const assignDriver = async (data: AssignDriverInput) => {
         throw new AppError(`La solicitud de viaje no existe`, 404);
     }
     const clientUser = clientRequest.client as any;
-    const customerIdMp = clientUser?.customer_id_mp;
+    const customerIdMp: string | undefined = clientUser?.customer_id_mp || undefined;
     const paymentMethod = data.payment_method || clientRequest.payment_method || 'CASH';
     const totalFare = data.fare_assigned ?? clientRequest.fare_offered;
     const commissionRate = 0.27;
@@ -299,13 +299,13 @@ export const assignDriver = async (data: AssignDriverInput) => {
             if (!mpAccessToken) {
                 throw new AppError("🚨 MP_ACCESS_TOKEN no configurado en el servidor.", 500);
             }
-            let freshPaymentToken = userCard.card_token;
+            let freshToken = userCard.card_token;
             if (customerIdMp) {
                 try {
                     const tokenResponse = await axios.post(
                         'https://api.mercadopago.com/v1/card_tokens',
                         {
-                            client_id: customerIdMp,
+                            customer_id: customerIdMp,
                             card_id: userCard.card_token
                         },
                         {
@@ -316,20 +316,21 @@ export const assignDriver = async (data: AssignDriverInput) => {
                         }
                     );
                     if (tokenResponse.data?.id) {
-                        freshPaymentToken = tokenResponse.data.id;
+                        freshToken = tokenResponse.data.id;
                     }
-                } catch (tokenErr: any) {
-                    console.warn("⚠️ No se pudo tokenizar tarjeta del customer en MP, usando token directo:", tokenErr?.response?.data || tokenErr?.message);
+                } catch (tErr: any) {
+                    console.warn("⚠️ No se pudo generar token fresco de customer MP, reintentando cobro directo:", tErr?.response?.data || tErr?.message);
                 }
             }
-            const paymentResult: any = await processCardPayment({
-                token: freshPaymentToken,
+            const paymentInput = {
+                token: freshToken,
                 paymentMethodId: mpBrand,
-                transactionAmount: totalFare,
-                payerEmail: clientUser.email,
+                transactionAmount: Number(totalFare),
+                payerEmail: String(clientUser?.email || ''),
                 description: `Viaje DogU #${clientRequest.id}`,
-                customerId: customerIdMp || undefined
-            });
+                customerId: customerIdMp
+            };
+            const paymentResult: any = await processCardPayment(paymentInput as any);
             if (paymentResult.status !== 'approved') {
                 let rejectionReason = 'La tarjeta no pudo ser procesada.';
                 if (paymentResult.status_detail === 'cc_rejected_insufficient_amount') {
