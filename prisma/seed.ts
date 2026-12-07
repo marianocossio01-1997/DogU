@@ -7,7 +7,7 @@ const DEFAULT_RAIN_SURGE = 0.25;
 const DEFAULT_TWO_PETS_SURGE = 0.20; 
 const countriesData = [
   // ─── AMÉRICA DEL SUR ────────────────────
-  { country_code: 'AR', country_name: 'Argentina', currency_code: 'ARS', currency_symbol: '$', exchange_rate: 100.0, base_fare_usd: 0.1, km_value_usd: 1.1, min_value_usd: 0.1 },
+  { country_code: 'AR', country_name: 'Argentina', currency_code: 'ARS', currency_symbol: '$', exchange_rate: 1640.0, base_fare_usd: 0.1, km_value_usd: 1.1, min_value_usd: 0.1 },
   { country_code: 'CL', country_name: 'Chile', currency_code: 'CLP', currency_symbol: '$', exchange_rate: 950.0, base_fare_usd: 0.1, km_value_usd: 1.1, min_value_usd: 0.1 },
   { country_code: 'BR', country_name: 'Brasil', currency_code: 'BRL', currency_symbol: 'R$', exchange_rate: 5.6, base_fare_usd: 0.1, km_value_usd: 1.1, min_value_usd: 0.1 },
   { country_code: 'CO', country_name: 'Colombia', currency_code: 'COP', currency_symbol: '$', exchange_rate: 4100.0, base_fare_usd: 0.1, km_value_usd: 1.1, min_value_usd: 0.1 },
