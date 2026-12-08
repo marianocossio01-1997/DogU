@@ -1,4 +1,77 @@
 import axios from 'axios';
+
+interface CardPaymentInput {
+  token: string; 
+  issuerId?: string;
+  paymentMethodId: string;
+  transactionAmount: number;
+  installments?: number;
+  payerEmail: string;
+  description: string;
+  customerId?: string; 
+}
+export const processCardPayment = async ({
+  token,
+  issuerId,
+  paymentMethodId,
+  transactionAmount,
+  installments,
+  payerEmail,
+  description,
+  customerId
+}: CardPaymentInput) => {
+  try {
+    const accessToken = process.env.MP_ACCESS_TOKEN;
+    if (!accessToken) {
+      throw new Error("🚨 MP_ACCESS_TOKEN no está configurado en el servidor.");
+    }
+    let mpPaymentMethodId = paymentMethodId.toLowerCase();
+    if (mpPaymentMethodId === 'mastercard') mpPaymentMethodId = 'master';
+    if (mpPaymentMethodId === 'card') mpPaymentMethodId = 'visa';
+    const bodyData: Record<string, any> = {
+      payment_method_id: mpPaymentMethodId,
+      transaction_amount: Number(transactionAmount),
+      installments: installments ? Number(installments) : 1,
+      description,
+      payer: {
+        email: payerEmail,
+      }
+    };
+    if (customerId) {
+      bodyData.payer.id = customerId;
+      bodyData.payer.type = 'customer';
+      bodyData.token = token; 
+    } else {
+      bodyData.token = token; 
+    }
+    if (issuerId) {
+      bodyData.issuer_id = issuerId;
+    }
+    const response = await axios.post(
+      'https://api.mercadopago.com/v1/payments',
+      bodyData,
+      {
+        headers: {
+          'Authorization': `Bearer ${accessToken.trim()}`,
+          'Content-Type': 'application/json',
+          'X-Idempotency-Key': `pay_${Date.now()}_${Math.floor(Math.random() * 1000000)}`
+        },
+        timeout: 10000
+      }
+    );
+    return response.data;
+  } catch (error: any) {
+    console.error('🚨 Error en API de Mercado Pago:', error?.response?.data || error?.message);
+    const detailMessage = 
+      error?.response?.data?.message || 
+      error?.response?.data?.cause?.[0]?.description || 
+      error?.message || 
+      'No se pudo procesar la tarjeta';
+    throw new Error(detailMessage);
+  }
+};
+
+/* import axios from 'axios';
 import { MercadoPagoConfig, Payment } from 'mercadopago';
 
 interface CardPaymentInput {
@@ -86,4 +159,4 @@ export const refundCardPayment = async (paymentId: string, amount?: number) => {
         console.error("🚨 Error ejecutando Refund en Mercado Pago:", e?.response?.data || e?.message);
         throw new Error(`Error en Mercado Pago Refund: ${JSON.stringify(e?.response?.data || e?.message)}`);
     }
-};  
+};   */
