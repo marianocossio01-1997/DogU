@@ -267,7 +267,7 @@ export const assignDriver = async (data: AssignDriverInput) => {
     }
 
     const clientUser = clientRequest.client as any;
-    const customerIdMp = clientUser?.customer_id_mp || undefined;
+    const customerIdMp = clientUser?.customer_id_mp;
 
     const paymentMethod = data.payment_method || clientRequest.payment_method || 'CASH';
     const totalFare = data.fare_assigned ?? clientRequest.fare_offered;
@@ -300,13 +300,45 @@ export const assignDriver = async (data: AssignDriverInput) => {
             if (mpBrand === 'mastercard') mpBrand = 'master';
             if (mpBrand === 'card') mpBrand = 'visa';
 
+            const mpAccessToken = process.env.MP_ACCESS_TOKEN;
+            if (!mpAccessToken) {
+                throw new AppError("🚨 MP_ACCESS_TOKEN no está configurado en el servidor.", 500);
+            }
+
+            let tokenFresco = userCard.card_token;
+
+            // 🔑 SI EL USUARIO TIENE CUSTOMER_ID Y LA TARJETA GUARDADA, PEDIMOS UN TOKEN NUEVO
+            if (customerIdMp && userCard.card_token) {
+                try {
+                    const tokenResponse = await axios.post(
+                        'https://api.mercadopago.com/v1/card_tokens',
+                        {
+                            client_id: customerIdMp,
+                            card_id: userCard.card_token
+                        },
+                        {
+                            headers: {
+                                'Authorization': `Bearer ${mpAccessToken.trim()}`,
+                                'Content-Type': 'application/json'
+                            }
+                        }
+                    );
+
+                    if (tokenResponse.data?.id) {
+                        tokenFresco = tokenResponse.data.id; // Token fresco de 1 uso generado en el acto
+                    }
+                } catch (tokErr: any) {
+                    console.error("🚨 Error pidiendo card_token de customer en MP:", tokErr?.response?.data || tokErr?.message);
+                }
+            }
+
+            // Realizamos el cobro con el token fresco recien obtenido
             const paymentResult: any = await processCardPayment({
-                token: userCard.card_token, // Se envía el card_id permanente
+                token: tokenFresco,
                 paymentMethodId: mpBrand,
                 transactionAmount: Number(totalFare),
                 payerEmail: clientUser.email,
-                description: `Viaje DogU #${clientRequest.id}`,
-                customerId: customerIdMp // 👈 Le pasamos el customer_id_mp
+                description: `Viaje DogU #${clientRequest.id}`
             });
 
             if (paymentResult.status !== 'approved') {
