@@ -62,6 +62,7 @@ export const setDefaultCard = async (id_card: number, id_user: number) => {
         const cardExists = await prisma.userCard.findFirst({
             where: { id: id_card, id_user }
         });
+
         if (!cardExists) {
             throw new AppError('La tarjeta especificada no pertenece al usuario', 404);
         }
@@ -86,6 +87,7 @@ export const deleteCard = async (id_card: number, id_user: number) => {
         const card = await prisma.userCard.findFirst({
             where: { id: id_card, id_user }
         });
+
         if (!card) {
             throw new AppError('Tarjeta no encontrada o no pertenece al usuario', 404);
         }
@@ -93,11 +95,13 @@ export const deleteCard = async (id_card: number, id_user: number) => {
             await tx.userCard.delete({
                 where: { id: id_card }
             });
+
             if (card.is_default) {
                 const newestCard = await tx.userCard.findFirst({
                     where: { id_user },
                     orderBy: { created_at: 'desc' }
                 });
+
                 if (newestCard) {
                     await tx.userCard.update({
                         where: { id: newestCard.id },
@@ -110,4 +114,4 @@ export const deleteCard = async (id_card: number, id_user: number) => {
     } catch (e) {
         throw new AppError(`Error al eliminar la tarjeta: ${e}`, 500);
     }
-};     
+};

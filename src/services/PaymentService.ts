@@ -35,13 +35,14 @@ export const processCardPayment = async ({
     let mpPaymentMethodId = paymentMethodId.toLowerCase();
     if (mpPaymentMethodId === 'mastercard') mpPaymentMethodId = 'master';
     if (mpPaymentMethodId === 'card') mpPaymentMethodId = 'visa';
+
     const bodyData: Record<string, any> = {
       token,
       payment_method_id: mpPaymentMethodId,
       transaction_amount: Number(transactionAmount),
       installments: installments ? Number(installments) : 1,
       description,
-      payer: {               
+      payer: {
         email: payerEmail,
         ...(customerId ? { id: customerId } : {})
       },
@@ -85,4 +86,4 @@ export const refundCardPayment = async (paymentId: string, amount?: number) => {
         console.error("🚨 Error ejecutando Refund en Mercado Pago:", e?.response?.data || e?.message);
         throw new Error(`Error en Mercado Pago Refund: ${JSON.stringify(e?.response?.data || e?.message)}`);
     }
-};     
+};

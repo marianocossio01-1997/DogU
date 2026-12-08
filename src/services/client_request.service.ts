@@ -1,7 +1,8 @@
-import axios from 'axios';
 import prisma from '../database/prismaClient.js';
 import { AppError } from '../utils/AppError.js';
+import axios from 'axios';
 import * as DriverWalletService from './driver_wallet.service.js';
+import { processCardPayment, refundCardPayment } from './PaymentService.js';
 import type {
     AssignDriverInput,
     CreateClientRequestInput,
@@ -13,7 +14,6 @@ import type { ClientRequestStatus } from '../generated/prisma/enums.js';
 import { getIO } from '../sockets/socketHandler.js';
 import { TransactionType } from '@prisma/client';
 import { cancelTrip } from './cancellation.service.js';
-import { processCardPayment } from './PaymentService.js';
 
 const normalizeBigInt = (obj: any) => JSON.parse(
     JSON.stringify(obj, (_, value) => typeof value === 'bigint' ? Number(value) : value)
@@ -339,7 +339,7 @@ export const assignDriver = async (data: AssignDriverInput) => {
         }
     });
     return await getByClientRequest(data.id);
-}; 
+};
 export const updateStatus = async (data: UpdateClientRequestInput & { cancelled_by?: 'CLIENT' | 'DRIVER', cancellation_reason?: string }) => {
     const clientRequest = await prisma.clientRequests.findUnique({
         where: { id: data.id }
@@ -772,4 +772,3 @@ export const getByDriverAssigned = async (id_driver_assigned: number) => {
     });
     return normalizeBigInt(formatted);
 };
-
