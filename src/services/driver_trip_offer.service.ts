@@ -59,7 +59,6 @@ export const createDriverTripOffer = async (data: CreateDriverTripOfferInput) =>
         } : null,
     };
 };
-
 export const getByClientRequest = async (idClientRequest: number) => {
     const offers = await prisma.driverTripOffer.findMany({
         where: { id_client_request: Number(idClientRequest) },

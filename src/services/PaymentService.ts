@@ -42,8 +42,7 @@ export const processCardPayment = async ({
       installments: installments ? Number(installments) : 1,
       description,
       payer: {
-        type: "customer",                // 👈 ¡OBLIGATORIO PARA TARJETAS GUARDADAS!
-        id: customerId,                  // 👈 El customer_id_mp guardado en el usuario
+        id: customerId,                  
         email: payerEmail,
         ...(customerId ? { id: customerId } : {})
       },
