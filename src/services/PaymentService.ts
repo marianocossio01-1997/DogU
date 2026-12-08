@@ -87,3 +87,25 @@ export const refundCardPayment = async (paymentId: string, amount?: number) => {
         throw new Error(`Error en Mercado Pago Refund: ${JSON.stringify(e?.response?.data || e?.message)}`);
     }
 };     
+export const createCustomerCardToken = async (customerId: string, cardId: string): Promise<string> => {
+  const mpAccessToken = process.env.MP_ACCESS_TOKEN;
+  if (!mpAccessToken) {
+    throw new Error('MP_ACCESS_TOKEN no está configurado en el servidor.');
+  }
+
+  const response = await axios.post(
+    'https://api.mercadopago.com/v1/card_tokens',
+    {
+      customer_id: customerId,
+      card_id: cardId,
+    },
+    {
+      headers: {
+        'Authorization': `Bearer ${mpAccessToken.trim()}`,
+        'Content-Type': 'application/json',
+      },
+    }
+  );
+
+  return response.data.id;
+};

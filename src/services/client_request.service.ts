@@ -13,7 +13,7 @@ import type { ClientRequestStatus } from '../generated/prisma/enums.js';
 import { getIO } from '../sockets/socketHandler.js';
 import { TransactionType } from '@prisma/client';
 import { cancelTrip } from './cancellation.service.js';
-import { processCardPayment } from './PaymentService.js';
+import { createCustomerCardToken, processCardPayment } from './PaymentService.js';
 
 const normalizeBigInt = (obj: any) => JSON.parse(
     JSON.stringify(obj, (_, value) => typeof value === 'bigint' ? Number(value) : value)
@@ -289,56 +289,26 @@ export const assignDriver = async (data: AssignDriverInput) => {
         if (!userCard) {
             throw new AppError('No tienes una tarjeta seleccionada para realizar el pago.', 400);
         }
-
         try {
             let mpBrand = userCard.brand.toLowerCase();
             if (mpBrand === 'mastercard') mpBrand = 'master';
             if (mpBrand === 'card') mpBrand = 'visa';
-
-            const mpAccessToken = process.env.MP_ACCESS_TOKEN;
-            if (!mpAccessToken) {
-                throw new AppError("🚨 MP_ACCESS_TOKEN no configurado en el servidor.", 500);
-            }
-
             const clientUser = clientRequest.client as any;
             const customerIdMp = clientUser?.customer_id_mp;
-
-            let paymentToken = userCard.card_token;
-
-            // 🔑 SI EL USUARIO TIENE CUSTOMER, GENERAMOS UN TOKEN FRESCO EN EL ACTO PASANDO ACCESS_TOKEN
-            if (customerIdMp) {
-                try {
-                    const freshTokenRes = await axios.post(
-                        'https://api.mercadopago.com/v1/card_tokens',
-                        {
-                            customer_id: customerIdMp,
-                            card_id: userCard.card_token
-                        },
-                        {
-                            headers: {
-                                'Authorization': `Bearer ${mpAccessToken.trim()}`,
-                                'Content-Type': 'application/json'
-                            }
-                        }
-                    );
-                    if (freshTokenRes.data?.id) {
-                        paymentToken = freshTokenRes.data.id; // Token de 1 solo uso recién creado
-                    }
-                } catch (tokErr: any) {
-                    console.error("🚨 Error generando card_token fresco desde el Customer en MP:", tokErr?.response?.data || tokErr?.message);
-                }
+            if (!customerIdMp) {
+                throw new AppError('El usuario no posee un registro de cliente de pagos activo.', 400);
             }
-
-            // Realizar el cobro con el token recién generado
-            const paymentResult: any = await processCardPayment({
-                token: paymentToken,
+            const freshToken = await createCustomerCardToken(
+                customerIdMp,
+                userCard.card_token 
+            );
+            const paymentResult = await processCardPayment({
+                token: freshToken,
                 paymentMethodId: mpBrand,
                 transactionAmount: totalFare,
                 payerEmail: clientUser.email,
-                description: `Viaje DogU #${clientRequest.id}`,
-                customerId: customerIdMp || undefined
+                description: `Viaje DogU #${clientRequest.id}`
             });
-
             if (paymentResult.status !== 'approved') {
                 let rejectionReason = 'La tarjeta no pudo ser procesada.';
                 if (paymentResult.status_detail === 'cc_rejected_insufficient_amount') {
