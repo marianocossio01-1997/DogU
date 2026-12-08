@@ -1,15 +1,16 @@
 import axios from 'axios';
 
 interface CardPaymentInput {
-  token: string; 
+  token: string; // Puede ser el token temporal O el card_id permanente
   issuerId?: string;
   paymentMethodId: string;
   transactionAmount: number;
   installments?: number;
   payerEmail: string;
   description: string;
-  customerId?: string; 
+  customerId?: string; // ID de Customer de MP (ej: "123456789-abc...")
 }
+
 export const processCardPayment = async ({
   token,
   issuerId,
@@ -23,30 +24,38 @@ export const processCardPayment = async ({
   try {
     const accessToken = process.env.MP_ACCESS_TOKEN;
     if (!accessToken) {
-      throw new Error("🚨 MP_ACCESS_TOKEN no está configurado en el servidor.");
+      throw new Error("🚨 MP_ACCESS_TOKEN no está configurado en el entorno.");
     }
+
     let mpPaymentMethodId = paymentMethodId.toLowerCase();
     if (mpPaymentMethodId === 'mastercard') mpPaymentMethodId = 'master';
     if (mpPaymentMethodId === 'card') mpPaymentMethodId = 'visa';
+
+    // Base del cuerpo
     const bodyData: Record<string, any> = {
       payment_method_id: mpPaymentMethodId,
       transaction_amount: Number(transactionAmount),
       installments: installments ? Number(installments) : 1,
       description,
       payer: {
-        email: payerEmail,
+        email: payerEmail
       }
     };
+
+    // 🔑 AQUÍ ESTÁ EL TRUCO DE MERCADO PAGO:
+    // Si viene customerId, el 'token' recibido es en realidad el 'card_id' permanente.
     if (customerId) {
       bodyData.payer.id = customerId;
       bodyData.payer.type = 'customer';
-      bodyData.token = token; 
+      bodyData.card_id = token; // 👈 SE ENVÍA COMO 'card_id', NO COMO 'token'
     } else {
-      bodyData.token = token; 
+      bodyData.token = token; // Token temporal de 1 solo uso (primer pago)
     }
+
     if (issuerId) {
       bodyData.issuer_id = issuerId;
     }
+
     const response = await axios.post(
       'https://api.mercadopago.com/v1/payments',
       bodyData,
@@ -59,6 +68,7 @@ export const processCardPayment = async ({
         timeout: 10000
       }
     );
+
     return response.data;
   } catch (error: any) {
     console.error('🚨 Error en API de Mercado Pago:', error?.response?.data || error?.message);
@@ -159,4 +169,4 @@ export const refundCardPayment = async (paymentId: string, amount?: number) => {
         console.error("🚨 Error ejecutando Refund en Mercado Pago:", e?.response?.data || e?.message);
         throw new Error(`Error en Mercado Pago Refund: ${JSON.stringify(e?.response?.data || e?.message)}`);
     }
-};   */
+};    */
