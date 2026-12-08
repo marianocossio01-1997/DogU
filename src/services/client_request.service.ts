@@ -300,14 +300,13 @@ export const assignDriver = async (data: AssignDriverInput) => {
             if (mpBrand === 'mastercard') mpBrand = 'master';
             if (mpBrand === 'card') mpBrand = 'visa';
 
-            // Cobro enviando el card_id permanente guardado en userCard.card_token y el customerIdMp
             const paymentResult: any = await processCardPayment({
-                token: userCard.card_token, 
+                token: userCard.card_token, // Se envía el card_id permanente
                 paymentMethodId: mpBrand,
                 transactionAmount: Number(totalFare),
                 payerEmail: clientUser.email,
                 description: `Viaje DogU #${clientRequest.id}`,
-                customerId: customerIdMp
+                customerId: customerIdMp // 👈 Le pasamos el customer_id_mp
             });
 
             if (paymentResult.status !== 'approved') {

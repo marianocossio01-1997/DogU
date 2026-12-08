@@ -9,7 +9,7 @@ export const createCard = async (data: {
     brand: string;
     expiration_month: number;
     expiration_year: number;
-    card_token: string; // Token temporal enviado desde Flutter
+    card_token: string;
     is_default?: boolean;
 }) => {
     try {
@@ -19,13 +19,11 @@ export const createCard = async (data: {
             throw new AppError("🚨 MP_ACCESS_TOKEN no está configurado en el servidor.", 500);
         }
 
-        // 1. Obtener datos del usuario
+        // 1. Buscar usuario
         const user = await prisma.user.findUnique({ where: { id: id_user } });
-        if (!user) {
-            throw new AppError("Usuario no encontrado", 404);
-        }
+        if (!user) throw new AppError("Usuario no encontrado", 404);
 
-        // 2. Crear Customer en Mercado Pago si el usuario no tiene customer_id_mp registrado
+        // 2. Crear Customer en Mercado Pago si no lo tiene
         let customerId = user.customer_id_mp;
         if (!customerId) {
             const customerResponse = await axios.post(
@@ -46,7 +44,7 @@ export const createCard = async (data: {
             });
         }
 
-        // 3. Vincular la tarjeta al Customer en Mercado Pago usando el token temporal de Flutter
+        // 3. Registrar la tarjeta temporal dentro del Customer de Mercado Pago
         const saveCardResponse = await axios.post(
             `https://api.mercadopago.com/v1/customers/${customerId}/cards`,
             { token: card_token },
@@ -58,10 +56,10 @@ export const createCard = async (data: {
             }
         );
 
-        // ID PERMANENTE devuelto por Mercado Pago (ejemplo: "1598273921")
+        // ID permanente de tarjeta retornado por Mercado Pago (ej: "1598273921")
         const permanentCardId = saveCardResponse.data.id;
 
-        // 4. Guardar en la base de datos registrando el ID PERMANENTE
+        // 4. Guardar en BD local usando el ID permanente de tarjeta
         const existingCardsCount = await prisma.userCard.count({
             where: { id_user }
         });
@@ -82,13 +80,13 @@ export const createCard = async (data: {
                     brand: data.brand.toUpperCase(),
                     expiration_month: data.expiration_month,
                     expiration_year: data.expiration_year,
-                    card_token: String(permanentCardId), // Se guarda el ID permanente del Customer
+                    card_token: String(permanentCardId), // Guardamos el card_id permanente de MP
                     is_default: shouldBeDefault
                 }
             });
         });
     } catch (e: any) {
-        console.error("🚨 Error asociando tarjeta al Customer en Mercado Pago:", e?.response?.data || e?.message);
+        console.error("🚨 Error asociando tarjeta al Customer en MP:", e?.response?.data || e?.message);
         const detail = e?.response?.data?.message || e?.message || e;
         throw new AppError(`Error al guardar la tarjeta: ${detail}`, 500);
     }
@@ -113,6 +111,7 @@ export const setDefaultCard = async (id_card: number, id_user: number) => {
         const cardExists = await prisma.userCard.findFirst({
             where: { id: id_card, id_user }
         });
+
         if (!cardExists) {
             throw new AppError('La tarjeta especificada no pertenece al usuario', 404);
         }
@@ -136,6 +135,7 @@ export const deleteCard = async (id_card: number, id_user: number) => {
         const card = await prisma.userCard.findFirst({
             where: { id: id_card, id_user }
         });
+
         if (!card) {
             throw new AppError('Tarjeta no encontrada o no pertenece al usuario', 404);
         }
@@ -143,11 +143,13 @@ export const deleteCard = async (id_card: number, id_user: number) => {
             await tx.userCard.delete({
                 where: { id: id_card }
             });
+
             if (card.is_default) {
                 const newestCard = await tx.userCard.findFirst({
                     where: { id_user },
                     orderBy: { created_at: 'desc' }
                 });
+
                 if (newestCard) {
                     await tx.userCard.update({
                         where: { id: newestCard.id },

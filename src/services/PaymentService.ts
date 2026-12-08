@@ -1,7 +1,7 @@
 import axios from 'axios';
 
 interface CardPaymentInput {
-  token: string; // Recibe el ID de tarjeta permanente del Customer
+  token: string; // Puede ser un token de 1 uso O el card_id guardado
   issuerId?: string;
   paymentMethodId: string;
   transactionAmount: number;
@@ -25,7 +25,7 @@ export const processCardPayment = async ({
   try {
     const accessToken = process.env.MP_ACCESS_TOKEN;
     if (!accessToken) {
-      throw new Error("🚨 MP_ACCESS_TOKEN no está configurado en Railway.");
+      throw new Error("🚨 MP_ACCESS_TOKEN no está configurado en el servidor.");
     }
 
     let mpPaymentMethodId = paymentMethodId.toLowerCase();
@@ -36,19 +36,23 @@ export const processCardPayment = async ({
       email: payerEmail,
     };
 
-    if (customerId) {
-      payerData.id = customerId;
-      payerData.type = 'customer';
-    }
-
     const bodyData: Record<string, any> = {
-      token, // Enviar directamente el card_id permanente del Customer
       payment_method_id: mpPaymentMethodId,
       transaction_amount: Number(transactionAmount),
       installments: installments ? Number(installments) : 1,
       description,
-      payer: payerData,
     };
+
+    // SI TIENE CUSTOMER_ID DE MERCADO PAGO, SE PAGA CON CARD_ID Y CUSTOMER
+    if (customerId) {
+      payerData.id = customerId;
+      payerData.type = 'customer';
+      bodyData.card_id = token; // 👈 ACÁ ESTÁ LA CLAVE: card_id permanente
+    } else {
+      bodyData.token = token; // 👈 Si no es customer, usa token de 1 uso
+    }
+
+    bodyData.payer = payerData;
 
     if (issuerId) {
       bodyData.issuer_id = issuerId;
@@ -63,7 +67,7 @@ export const processCardPayment = async ({
           'Content-Type': 'application/json',
           'X-Idempotency-Key': `pay_${Date.now()}_${Math.random()}`
         },
-        timeout: 8000
+        timeout: 10000
       }
     );
 
