@@ -13,90 +13,6 @@ export const createCard = async (data: {
     is_default?: boolean;
 }) => {
     try {
-        const { id_user, is_default, card_token } = data;
-        const mpAccessToken = process.env.MP_ACCESS_TOKEN;
-        if (!mpAccessToken) {
-            throw new AppError("MP_ACCESS_TOKEN no configurado en el servidor", 500);
-        }
-
-        const user = await prisma.user.findUnique({ where: { id: id_user } });
-        if (!user) throw new AppError("Usuario no encontrado", 404);
-
-        // 1. Obtener o Crear Customer en Mercado Pago
-        let customerId = user.customer_id_mp;
-        if (!customerId) {
-            const customerRes = await axios.post(
-                'https://api.mercadopago.com/v1/customers',
-                { email: user.email },
-                {
-                    headers: {
-                        'Authorization': `Bearer ${mpAccessToken.trim()}`,
-                        'Content-Type': 'application/json',
-                    },
-                }
-            );
-            customerId = customerRes.data.id;
-            await prisma.user.update({
-                where: { id: id_user },
-                data: { customer_id_mp: customerId },
-            });
-        }
-
-        // 2. Asociar la tarjeta al Customer en Mercado Pago
-        const cardRes = await axios.post(
-            `https://api.mercadopago.com/v1/customers/${customerId}/cards`,
-            { token: card_token },
-            {
-                headers: {
-                    'Authorization': `Bearer ${mpAccessToken.trim()}`,
-                    'Content-Type': 'application/json',
-                },
-            }
-        );
-
-        // ID permanente de la tarjeta en Mercado Pago (ej: "1598273921")
-        const permanentCardId = String(cardRes.data.id);
-
-        const existingCardsCount = await prisma.userCard.count({ where: { id_user } });
-        const shouldBeDefault = existingCardsCount === 0 || is_default === true;
-
-        return await prisma.$transaction(async (tx) => {
-            if (shouldBeDefault) {
-                await tx.userCard.updateMany({
-                    where: { id_user },
-                    data: { is_default: false }
-                });
-            }
-            return await tx.userCard.create({
-                data: {
-                    id_user: data.id_user,
-                    card_holder_name: data.card_holder_name,
-                    last_4: data.last_4,
-                    brand: data.brand.toUpperCase(),
-                    expiration_month: data.expiration_month,
-                    expiration_year: data.expiration_year,
-                    card_token: permanentCardId, // Guardamos la Card ID PERMANENTE
-                    is_default: shouldBeDefault
-                }
-            });
-        });
-    } catch (e: any) {
-        const errorDetail = e?.response?.data?.message || e?.message || e;
-        console.error("🚨 Error creando tarjeta en Mercado Pago:", e?.response?.data || e);
-        throw new AppError(`Error al guardar la tarjeta: ${errorDetail}`, 500);
-    }
-};
-/* export const createCard = async (data: {
-    id_user: number;
-    card_holder_name: string;
-    last_4: string;
-    brand: string;
-    expiration_month: number;
-    expiration_year: number;
-    card_token: string;
-    is_default?: boolean;
-}) => {
-    try {
         const { id_user, is_default } = data;
         const existingCardsCount = await prisma.userCard.count({
             where: { id_user }
@@ -127,7 +43,7 @@ export const createCard = async (data: {
     } catch (e) {
         throw new AppError(`Error al guardar la tarjeta: ${e}`, 500);
     }
-}; */
+};
 export const getCardsByUser = async (id_user: number) => {
     try {
         const cards = await prisma.userCard.findMany({
