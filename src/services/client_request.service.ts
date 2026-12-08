@@ -289,26 +289,26 @@ export const assignDriver = async (data: AssignDriverInput) => {
         if (!userCard) {
             throw new AppError('No tienes una tarjeta seleccionada para realizar el pago.', 400);
         }
+
         try {
             let mpBrand = userCard.brand.toLowerCase();
             if (mpBrand === 'mastercard') mpBrand = 'master';
             if (mpBrand === 'card') mpBrand = 'visa';
+
+            // Obtener datos del cliente
             const clientUser = clientRequest.client as any;
             const customerIdMp = clientUser?.customer_id_mp;
-            if (!customerIdMp) {
-                throw new AppError('El usuario no posee un registro de cliente de pagos activo.', 400);
-            }
-            const freshToken = await createCustomerCardToken(
-                customerIdMp,
-                userCard.card_token 
-            );
+
+            // PROCESAR EL COBRO
             const paymentResult = await processCardPayment({
-                token: freshToken,
+                token: userCard.card_token, // Es la Card ID permanente guardada
                 paymentMethodId: mpBrand,
                 transactionAmount: totalFare,
                 payerEmail: clientUser.email,
-                description: `Viaje DogU #${clientRequest.id}`
+                description: `Viaje DogU #${clientRequest.id}`,
+                customerId: customerIdMp // Pasamos el Customer ID de MP
             });
+
             if (paymentResult.status !== 'approved') {
                 let rejectionReason = 'La tarjeta no pudo ser procesada.';
                 if (paymentResult.status_detail === 'cc_rejected_insufficient_amount') {

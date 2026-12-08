@@ -2,6 +2,61 @@ import axios from 'axios';
 import { MercadoPagoConfig, Payment } from 'mercadopago';
 
 interface CardPaymentInput {
+  token: string; // Puede ser el card_token temporal (1 uso) o el card_id permanente si hay customerId
+  paymentMethodId: string;
+  transactionAmount: number;
+  payerEmail: string;
+  description: string;
+  customerId?: string | null; // ID del Customer en Mercado Pago
+}
+
+export const processCardPayment = async ({
+  token,
+  paymentMethodId,
+  transactionAmount,
+  payerEmail,
+  description,
+  customerId,
+}: CardPaymentInput) => {
+  const mpAccessToken = process.env.MP_ACCESS_TOKEN;
+  if (!mpAccessToken) {
+    throw new Error('MP_ACCESS_TOKEN no está configurado.');
+  }
+
+  let mpBrand = paymentMethodId.toLowerCase();
+  if (mpBrand === 'mastercard') mpBrand = 'master';
+  if (mpBrand === 'card') mpBrand = 'visa';
+
+  // Si tenemos customerId, indicamos type: 'customer' para tarjetas guardadas
+  const payerData: any = customerId
+    ? { type: 'customer', id: customerId, email: payerEmail }
+    : { email: payerEmail };
+
+  const bodyData = {
+    token, // Card ID guardado
+    payment_method_id: mpBrand,
+    transaction_amount: Number(transactionAmount),
+    installments: 1,
+    description,
+    payer: payerData,
+  };
+
+  const response = await axios.post(
+    'https://api.mercadopago.com/v1/payments',
+    bodyData,
+    {
+      headers: {
+        'Authorization': `Bearer ${mpAccessToken.trim()}`,
+        'Content-Type': 'application/json',
+        'X-Idempotency-Key': `pay_${Date.now()}_${Math.floor(Math.random() * 1000000)}`,
+      },
+      timeout: 10000,
+    }
+  );
+
+  return response.data;
+};
+/* interface CardPaymentInput {
   token: string;
   issuerId?: string;
   paymentMethodId: string;
@@ -60,7 +115,7 @@ export const processCardPayment = async ({
       'No se pudo procesar la tarjeta';
     throw new Error(detailMessage);
   }
-};
+}; */
 export const refundCardPayment = async (paymentId: string, amount?: number) => {
     try {
         const mpAccessToken = process.env.MP_ACCESS_TOKEN;
