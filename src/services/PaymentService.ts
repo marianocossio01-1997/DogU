@@ -41,8 +41,7 @@ export const processCardPayment = async ({
       transaction_amount: Number(transactionAmount),
       installments: installments ? Number(installments) : 1,
       description,
-      payer: {
-        id: customerId,                  
+      payer: {               
         email: payerEmail,
         ...(customerId ? { id: customerId } : {})
       },
