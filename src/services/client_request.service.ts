@@ -293,6 +293,60 @@ export const assignDriver = async (data: AssignDriverInput) => {
             let mpBrand = userCard.brand.toLowerCase();
             if (mpBrand === 'mastercard') mpBrand = 'master';
             if (mpBrand === 'card') mpBrand = 'visa';
+            const clientUser = clientRequest.client as any;
+            const paymentResult = await processCardPayment({
+                token: userCard.card_token,
+                paymentMethodId: mpBrand,
+                transactionAmount: totalFare,
+                payerEmail: clientUser.email,
+                description: `Viaje DogU #${clientRequest.id}`,
+                customerId: clientUser.customer_id_mp 
+            });
+            if (paymentResult.status !== 'approved') {
+                let rejectionReason = 'La tarjeta no pudo ser procesada.';
+                if (paymentResult.status_detail === 'cc_rejected_insufficient_amount') {
+                    rejectionReason = 'Saldo insuficiente en la tarjeta seleccionada.';
+                } else if (paymentResult.status_detail === 'cc_rejected_bad_filled_other') {
+                    rejectionReason = 'Datos de la tarjeta incorrectos.';
+                } else if (paymentResult.status_detail === 'cc_rejected_call_for_authorize') {
+                    rejectionReason = 'Debes autorizar la transacción con tu banco.';
+                } else if (paymentResult.status_detail === 'cc_rejected_card_disabled') {
+                    rejectionReason = 'La tarjeta se encuentra inhabilitada.';
+                }
+                throw new AppError(rejectionReason, 400);
+            }
+            paymentId = paymentResult.id?.toString() || null;
+            paymentStatus = 'PAID';
+        } catch (error: any) {
+            console.error("🚨 Error cobrando tarjeta en assignDriver:", error);
+            if (error instanceof AppError) {
+                throw error;
+            }
+            const errorMsg = error.message || 'Error procesando el cobro en la tarjeta';
+            throw new AppError(errorMsg, 400);
+        }
+    }
+    /* if (paymentMethod === 'CARD') {
+        let userCard = null;
+        if (data.id_card) {
+            userCard = await prisma.userCard.findUnique({
+                where: { id: data.id_card }
+            });
+        }
+        if (!userCard) {
+            userCard = await prisma.userCard.findFirst({
+                where: { id_user: clientRequest.id_client, is_default: true }
+            }) || await prisma.userCard.findFirst({
+                where: { id_user: clientRequest.id_client }
+            });
+        }
+        if (!userCard) {
+            throw new AppError('No tienes una tarjeta seleccionada para realizar el pago.', 400);
+        }
+        try {
+            let mpBrand = userCard.brand.toLowerCase();
+            if (mpBrand === 'mastercard') mpBrand = 'master';
+            if (mpBrand === 'card') mpBrand = 'visa';
             const paymentResult = await processCardPayment({
                 token: userCard.card_token,
                 paymentMethodId: mpBrand,
@@ -323,7 +377,7 @@ export const assignDriver = async (data: AssignDriverInput) => {
             const errorMsg = error.message || 'Error procesando el cobro en la tarjeta';
             throw new AppError(errorMsg, 400);
         }
-    }
+    } */
     await prisma.clientRequests.update({
         where: { id: data.id },
         data: {
