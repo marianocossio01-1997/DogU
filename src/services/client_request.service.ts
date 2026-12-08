@@ -13,7 +13,7 @@ import type { ClientRequestStatus } from '../generated/prisma/enums.js';
 import { getIO } from '../sockets/socketHandler.js';
 import { TransactionType } from '@prisma/client';
 import { cancelTrip } from './cancellation.service.js';
-import { createCustomerCardToken, processCardPayment } from './PaymentService.js';
+import { processCardPayment } from './PaymentService.js';
 
 const normalizeBigInt = (obj: any) => JSON.parse(
     JSON.stringify(obj, (_, value) => typeof value === 'bigint' ? Number(value) : value)
