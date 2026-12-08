@@ -289,6 +289,98 @@ export const assignDriver = async (data: AssignDriverInput) => {
         if (!userCard) {
             throw new AppError('No tienes una tarjeta seleccionada para realizar el pago.', 400);
         }
+
+        try {
+            let mpBrand = userCard.brand.toLowerCase();
+            if (mpBrand === 'mastercard') mpBrand = 'master';
+            if (mpBrand === 'card') mpBrand = 'visa';
+
+            const mpAccessToken = process.env.MP_ACCESS_TOKEN;
+            if (!mpAccessToken) {
+                throw new AppError("🚨 MP_ACCESS_TOKEN no configurado en el servidor.", 500);
+            }
+
+            const clientUser = clientRequest.client as any;
+            const customerIdMp = clientUser?.customer_id_mp;
+
+            let paymentToken = userCard.card_token;
+
+            // 🔑 SI EL USUARIO TIENE CUSTOMER, GENERAMOS UN TOKEN FRESCO EN EL ACTO PASANDO ACCESS_TOKEN
+            if (customerIdMp) {
+                try {
+                    const freshTokenRes = await axios.post(
+                        'https://api.mercadopago.com/v1/card_tokens',
+                        {
+                            customer_id: customerIdMp,
+                            card_id: userCard.card_token
+                        },
+                        {
+                            headers: {
+                                'Authorization': `Bearer ${mpAccessToken.trim()}`,
+                                'Content-Type': 'application/json'
+                            }
+                        }
+                    );
+                    if (freshTokenRes.data?.id) {
+                        paymentToken = freshTokenRes.data.id; // Token de 1 solo uso recién creado
+                    }
+                } catch (tokErr: any) {
+                    console.error("🚨 Error generando card_token fresco desde el Customer en MP:", tokErr?.response?.data || tokErr?.message);
+                }
+            }
+
+            // Realizar el cobro con el token recién generado
+            const paymentResult: any = await processCardPayment({
+                token: paymentToken,
+                paymentMethodId: mpBrand,
+                transactionAmount: totalFare,
+                payerEmail: clientUser.email,
+                description: `Viaje DogU #${clientRequest.id}`,
+                customerId: customerIdMp || undefined
+            });
+
+            if (paymentResult.status !== 'approved') {
+                let rejectionReason = 'La tarjeta no pudo ser procesada.';
+                if (paymentResult.status_detail === 'cc_rejected_insufficient_amount') {
+                    rejectionReason = 'Saldo insuficiente en la tarjeta seleccionada.';
+                } else if (paymentResult.status_detail === 'cc_rejected_bad_filled_other') {
+                    rejectionReason = 'Datos de la tarjeta incorrectos.';
+                } else if (paymentResult.status_detail === 'cc_rejected_call_for_authorize') {
+                    rejectionReason = 'Debes autorizar la transacción con tu banco.';
+                } else if (paymentResult.status_detail === 'cc_rejected_card_disabled') {
+                    rejectionReason = 'La tarjeta se encuentra inhabilitada.';
+                }
+                throw new AppError(rejectionReason, 400);
+            }
+            paymentId = paymentResult.id?.toString() || null;
+            paymentStatus = 'PAID';
+        } catch (error: any) {
+            console.error("🚨 Error cobrando tarjeta en assignDriver:", error);
+            if (error instanceof AppError) {
+                throw error;
+            }
+            const errorMsg = error.message || 'Error procesando el cobro en la tarjeta';
+            throw new AppError(errorMsg, 400);
+        }
+    }
+}
+    /* if (paymentMethod === 'CARD') {
+        let userCard = null;
+        if (data.id_card) {
+            userCard = await prisma.userCard.findUnique({
+                where: { id: data.id_card }
+            });
+        }
+        if (!userCard) {
+            userCard = await prisma.userCard.findFirst({
+                where: { id_user: clientRequest.id_client, is_default: true }
+            }) || await prisma.userCard.findFirst({
+                where: { id_user: clientRequest.id_client }
+            });
+        }
+        if (!userCard) {
+            throw new AppError('No tienes una tarjeta seleccionada para realizar el pago.', 400);
+        }
         try {
             let mpBrand = userCard.brand.toLowerCase();
             if (mpBrand === 'mastercard') mpBrand = 'master';
@@ -339,7 +431,7 @@ export const assignDriver = async (data: AssignDriverInput) => {
         }
     });
     return await getByClientRequest(data.id);
-}; 
+};  */
 export const updateStatus = async (data: UpdateClientRequestInput & { cancelled_by?: 'CLIENT' | 'DRIVER', cancellation_reason?: string }) => {
     const clientRequest = await prisma.clientRequests.findUnique({
         where: { id: data.id }
