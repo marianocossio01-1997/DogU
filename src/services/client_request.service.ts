@@ -265,8 +265,10 @@ export const assignDriver = async (data: AssignDriverInput) => {
     if (!clientRequest) {
         throw new AppError(`La solicitud de viaje no existe`, 404);
     }
+
     const clientUser = clientRequest.client as any;
     const customerIdMp = clientUser?.customer_id_mp || undefined;
+
     const paymentMethod = data.payment_method || clientRequest.payment_method || 'CASH';
     const totalFare = data.fare_assigned ?? clientRequest.fare_offered;
     const commissionRate = 0.27;
@@ -274,6 +276,7 @@ export const assignDriver = async (data: AssignDriverInput) => {
     const driverEarnings = totalFare * (1 - commissionRate);
     let paymentId: string | null = null;
     let paymentStatus: 'PENDING' | 'PAID' = 'PENDING';
+
     if (paymentMethod === 'CARD') {
         let userCard = null;
         if (data.id_card) {
@@ -291,10 +294,13 @@ export const assignDriver = async (data: AssignDriverInput) => {
         if (!userCard) {
             throw new AppError('No tienes una tarjeta seleccionada para realizar el pago.', 400);
         }
+
         try {
             let mpBrand = userCard.brand.toLowerCase();
             if (mpBrand === 'mastercard') mpBrand = 'master';
             if (mpBrand === 'card') mpBrand = 'visa';
+
+            // Cobro enviando el card_id permanente guardado en userCard.card_token y el customerIdMp
             const paymentResult: any = await processCardPayment({
                 token: userCard.card_token, 
                 paymentMethodId: mpBrand,
@@ -303,6 +309,7 @@ export const assignDriver = async (data: AssignDriverInput) => {
                 description: `Viaje DogU #${clientRequest.id}`,
                 customerId: customerIdMp
             });
+
             if (paymentResult.status !== 'approved') {
                 let rejectionReason = 'La tarjeta no pudo ser procesada.';
                 if (paymentResult.status_detail === 'cc_rejected_insufficient_amount') {
@@ -324,6 +331,7 @@ export const assignDriver = async (data: AssignDriverInput) => {
             throw new AppError(error.message || 'Error procesando el cobro en la tarjeta', 400);
         }
     }
+
     await prisma.clientRequests.update({
         where: { id: data.id },
         data: {
@@ -338,6 +346,7 @@ export const assignDriver = async (data: AssignDriverInput) => {
             payment_id: paymentId
         }
     });
+
     return await getByClientRequest(data.id);
 };
 /* export const assignDriver = async (data: AssignDriverInput) => {

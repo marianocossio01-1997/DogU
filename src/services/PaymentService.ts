@@ -1,7 +1,7 @@
 import axios from 'axios';
 
 interface CardPaymentInput {
-  token: string;
+  token: string; // Recibe el ID de tarjeta permanente del Customer
   issuerId?: string;
   paymentMethodId: string;
   transactionAmount: number;
@@ -42,7 +42,7 @@ export const processCardPayment = async ({
     }
 
     const bodyData: Record<string, any> = {
-      token,
+      token, // Enviar directamente el card_id permanente del Customer
       payment_method_id: mpPaymentMethodId,
       transaction_amount: Number(transactionAmount),
       installments: installments ? Number(installments) : 1,
@@ -105,7 +105,6 @@ export const refundCardPayment = async (paymentId: string, amount?: number) => {
         throw new Error(`Error en Mercado Pago Refund: ${JSON.stringify(e?.response?.data || e?.message)}`);
     }
 };
-
 
 /* import axios from 'axios';
 import { MercadoPagoConfig, Payment } from 'mercadopago';
@@ -195,5 +194,4 @@ export const refundCardPayment = async (paymentId: string, amount?: number) => {
         console.error("🚨 Error ejecutando Refund en Mercado Pago:", e?.response?.data || e?.message);
         throw new Error(`Error en Mercado Pago Refund: ${JSON.stringify(e?.response?.data || e?.message)}`);
     }
-}; */
- 
+};  */
