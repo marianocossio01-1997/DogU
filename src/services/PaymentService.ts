@@ -11,6 +11,7 @@ interface CardPaymentInput {
   payerEmail: string;
   description: string;
   customerId?: string | null;
+  securityCode?: string;
 }
 
 export const processCardPayment = async ({
@@ -21,7 +22,8 @@ export const processCardPayment = async ({
   installments,
   payerEmail,
   description,
-  customerId
+  customerId,
+  securityCode
 }: CardPaymentInput) => {
   try {
     const accessToken = process.env.MP_ACCESS_TOKEN;
@@ -32,11 +34,15 @@ export const processCardPayment = async ({
 
     let paymentToken = token;
 
-    // Si es una tarjeta guardada de un Customer, generamos un token temporal fresco desde el card_id permanente
     if (customerId) {
+      const tokenPayload: Record<string, any> = { card_id: token };
+      if (securityCode) {
+        tokenPayload.security_code = String(securityCode).trim();
+      }
+
       const tokenResponse = await axios.post(
         'https://api.mercadopago.com/v1/card_tokens',
-        { card_id: token },
+        tokenPayload,
         {
           headers: {
             'Authorization': `Bearer ${cleanAccessToken}`,

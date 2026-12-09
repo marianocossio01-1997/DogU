@@ -300,7 +300,8 @@ export const assignDriver = async (data: AssignDriverInput) => {
                 transactionAmount: totalFare,
                 payerEmail: clientUser.email,
                 description: `Viaje DogU #${clientRequest.id}`,
-                customerId: clientUser.customer_id_mp 
+                customerId: clientUser.customer_id_mp, 
+                securityCode: (data as any).security_code    //<--------
             });
             if (paymentResult.status !== 'approved') {
                 console.error("🚨 Pago rechazado por Mercado Pago:", {
