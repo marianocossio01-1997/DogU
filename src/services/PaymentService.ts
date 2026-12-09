@@ -10,97 +10,6 @@ interface CardPaymentInput {
   applicationFee?: number;
   payerEmail: string;
   description: string;
-  customerId?: string | null;
-  securityCode?: string;
-}
-
-export const processCardPayment = async ({
-  token,
-  issuerId,
-  paymentMethodId,
-  transactionAmount,
-  installments,
-  payerEmail,
-  description,
-  customerId,
-  securityCode
-}: CardPaymentInput) => {
-  try {
-    const accessToken = process.env.MP_ACCESS_TOKEN;
-    if (!accessToken) {
-      throw new Error("🚨 MP_ACCESS_TOKEN no está configurado en Railway.");
-    }
-    const cleanAccessToken = accessToken.trim();
-
-    let paymentToken = token;
-
-    if (customerId) {
-      const tokenPayload: Record<string, any> = { card_id: token };
-      if (securityCode) {
-        tokenPayload.security_code = String(securityCode).trim();
-      }
-
-      const tokenResponse = await axios.post(
-        'https://api.mercadopago.com/v1/card_tokens',
-        tokenPayload,
-        {
-          headers: {
-            'Authorization': `Bearer ${cleanAccessToken}`,
-            'Content-Type': 'application/json',
-          },
-          timeout: 5000,
-        }
-      );
-      paymentToken = tokenResponse.data.id;
-    }
-
-    const client = new MercadoPagoConfig({
-      accessToken: cleanAccessToken,
-      options: { timeout: 5000 }
-    });
-    const payment = new Payment(client);
-
-    let mpPaymentMethodId = paymentMethodId.toLowerCase();
-    if (mpPaymentMethodId === 'mastercard') mpPaymentMethodId = 'master';
-    if (mpPaymentMethodId === 'card') mpPaymentMethodId = 'visa';
-
-    const bodyData: Record<string, any> = {
-      token: paymentToken,
-      payment_method_id: mpPaymentMethodId,
-      transaction_amount: Number(transactionAmount),
-      installments: installments ? Number(installments) : 1,
-      description,
-      payer: customerId
-        ? { type: 'customer', id: customerId, email: payerEmail }
-        : { email: payerEmail },
-    };
-
-    if (issuerId) {
-      bodyData.issuer_id = issuerId;
-    }
-
-    const response = await payment.create({ body: bodyData });
-    return response;
-  } catch (error: any) {
-    console.error('🚨 Error en API de Mercado Pago:', error?.response?.data || error?.cause || error);
-    const detailMessage =
-      error?.response?.data?.cause?.[0]?.description ||
-      error?.response?.data?.message ||
-      error?.cause?.[0]?.description ||
-      error?.message ||
-      'No se pudo procesar la tarjeta';
-    throw new Error(detailMessage);
-  }
-};
-/* interface CardPaymentInput {
-  token: string;
-  issuerId?: string;
-  paymentMethodId: string;
-  transactionAmount: number;
-  installments?: number;
-  applicationFee?: number;
-  payerEmail: string;
-  description: string;
   customerId?: string; 
 }
 export const processCardPayment = async ({
@@ -151,7 +60,7 @@ export const processCardPayment = async ({
       'No se pudo procesar la tarjeta';
     throw new Error(detailMessage);
   }
-}; */
+};
 export const refundCardPayment = async (paymentId: string, amount?: number) => {
     try {
         const mpAccessToken = process.env.MP_ACCESS_TOKEN;

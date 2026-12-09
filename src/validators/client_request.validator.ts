@@ -19,7 +19,6 @@ export const assingDriverSchema = z.object({
     id_driver_assigned: z.coerce.number().refine((val) => val > 0, { message: "El id del conductor es obligatorio" }),
     payment_method: z.enum(["CASH", "CARD"]).optional(),
     id_card: z.coerce.number().optional(), 
-    security_code: z.string().min(3).max(4).optional(),
 });
 export const updateClientRequestSchema = z.object({
     id: z.coerce.number().refine((val) => val > 0, { message: "El id de la solicitud es obligatorio" }),
