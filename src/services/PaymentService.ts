@@ -84,10 +84,10 @@ export const createCheckoutPreference = async ({
       throw new Error("🚨 MP_ACCESS_TOKEN no está configurado en Railway.");
     }
 
-    const baseUrl = process.env.BASE_URL || process.env.SERVER_URL;
-    if (!baseUrl) {
-      throw new Error("🚨 BASE_URL no está configurado en Railway para el Webhook.");
-    }
+    const baseUrl =
+      process.env.BASE_URL ||
+      process.env.SERVER_URL ||
+      'https://dogu-production-813e.up.railway.app';
     const cleanBaseUrl = baseUrl.endsWith('/') ? baseUrl.slice(0, -1) : baseUrl;
 
     const response = await axios.post(
