@@ -3,11 +3,15 @@ import prisma from "../database/prismaClient.js";
 import { AppError } from "../utils/AppError.js";
 
 const getOrCreateMpCustomer = async (email: string, fullname: string, accessToken: string): Promise<string> => {
-    const cleanEmail = email.trim().toLowerCase();
+    const isSandbox = accessToken.startsWith("TEST-");
+    const cleanEmail = isSandbox
+        ? `dogu_${email.trim().toLowerCase().replace(/[^a-z0-9]/g, "")}@testuser.com`
+        : email.trim().toLowerCase();
+
     const searchRes = await axios.get("https://api.mercadopago.com/v1/customers/search", {
         params: { email: cleanEmail },
         headers: { Authorization: `Bearer ${accessToken}` },
-        timeout: 5000,
+        timeout: 8000,
     });
 
     if (searchRes.data?.results?.length > 0) {
@@ -30,7 +34,7 @@ const getOrCreateMpCustomer = async (email: string, fullname: string, accessToke
                 Authorization: `Bearer ${accessToken}`,
                 "Content-Type": "application/json",
             },
-            timeout: 5000,
+            timeout: 8000,
         }
     );
 
@@ -60,12 +64,10 @@ export const createCard = async (data: {
             throw new AppError("Usuario no encontrado.", 404);
         }
 
-        // 1. Obtener o crear el Customer en Mercado Pago
-        const mpCustomerId = await getOrCreateMpCustomer(user.email, user.fullname, accessToken);
-
-        // 2. Asociar la tarjeta al Customer usando el token inicial de 1 uso -> devuelve un card_id PERMANENTE
         let permanentCardId = data.card_token;
+
         try {
+            const mpCustomerId = await getOrCreateMpCustomer(user.email, user.fullname, accessToken);
             const mpCardRes = await axios.post(
                 `https://api.mercadopago.com/v1/customers/${mpCustomerId}/cards`,
                 { token: data.card_token },
@@ -74,15 +76,23 @@ export const createCard = async (data: {
                         Authorization: `Bearer ${accessToken}`,
                         "Content-Type": "application/json",
                     },
-                    timeout: 5000,
+                    timeout: 8000,
                 }
             );
             if (mpCardRes.data?.id) {
                 permanentCardId = String(mpCardRes.data.id);
+                console.log(`✅ Tarjeta vinculada a Customer MP (${mpCustomerId}) con card_id permanente: ${permanentCardId}`);
             }
         } catch (mpErr: any) {
-            const mpDetail = mpErr?.response?.data?.cause?.[0]?.description || mpErr?.response?.data?.message || mpErr.message;
-            throw new AppError(`No se pudo vincular la tarjeta en Mercado Pago: ${mpDetail}`, 400);
+            console.error(
+                "🚨 Error vinculando tarjeta en Mercado Pago:",
+                JSON.stringify(mpErr?.response?.data || mpErr?.message)
+            );
+            const mpDetail =
+                mpErr?.response?.data?.cause?.[0]?.description ||
+                mpErr?.response?.data?.message ||
+                mpErr.message;
+            throw new AppError(`Mercado Pago rechazó la tarjeta: ${mpDetail}`, 400);
         }
 
         const { id_user, is_default } = data;
@@ -106,7 +116,7 @@ export const createCard = async (data: {
                     brand: data.brand.toUpperCase(),
                     expiration_month: data.expiration_month,
                     expiration_year: data.expiration_year,
-                    card_token: permanentCardId, // Guardamos el card_id PERMANENTE de Mercado Pago
+                    card_token: permanentCardId,
                     is_default: shouldBeDefault,
                 },
             });
