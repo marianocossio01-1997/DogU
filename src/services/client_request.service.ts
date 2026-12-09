@@ -2,7 +2,7 @@ import prisma from '../database/prismaClient.js';
 import { AppError } from '../utils/AppError.js';
 import axios from 'axios';
 import * as DriverWalletService from './driver_wallet.service.js';
-import { processCardPayment, refundCardPayment } from './PaymentService.js';
+import { createCheckoutPreference, processCardPayment, refundCardPayment } from './PaymentService.js';
 import type {
     AssignDriverInput,
     CreateClientRequestInput,
@@ -270,6 +270,62 @@ export const assignDriver = async (data: AssignDriverInput) => {
     const commissionRate = 0.27;
     const platformFee = totalFare * commissionRate;
     const driverEarnings = totalFare * (1 - commissionRate);
+
+    if (paymentMethod === 'CARD') {
+        try {
+            const preference = await createCheckoutPreference({
+                tripId: clientRequest.id,
+                driverId: data.id_driver_assigned,
+                amount: totalFare,
+                payerEmail: clientRequest.client.email,
+                description: `Viaje DogU #${clientRequest.id}`
+            });
+
+            return {
+                requires_checkout: true,
+                init_point: preference.init_point,
+                sandbox_init_point: preference.sandbox_init_point,
+                trip_id: clientRequest.id
+            };
+        } catch (error: any) {
+            console.error("🚨 Error generando Checkout Pro en assignDriver:", error);
+            if (error instanceof AppError) {
+                throw error;
+            }
+            const errorMsg = error.message || 'Error iniciando el pago con Mercado Pago';
+            throw new AppError(errorMsg, 400);
+        }
+    }
+
+    await prisma.clientRequests.update({
+        where: { id: data.id },
+        data: {
+            id_driver_assigned: data.id_driver_assigned,
+            id_card: data.id_card ?? null,
+            status: 'ACCEPTED',
+            fare_assigned: totalFare,
+            platform_fee: platformFee,
+            driver_earnings: driverEarnings,
+            payment_method: paymentMethod,
+            payment_status: 'PENDING',
+            payment_id: null
+        }
+    });
+    return await getByClientRequest(data.id);
+};
+/* export const assignDriver = async (data: AssignDriverInput) => {
+    const clientRequest = await prisma.clientRequests.findUnique({
+        where: { id: data.id },
+        include: { client: true }
+    });
+    if (!clientRequest) {
+        throw new AppError(`La solicitud de viaje no existe`, 404);
+    }
+    const paymentMethod = data.payment_method || clientRequest.payment_method || 'CASH';
+    const totalFare = data.fare_assigned ?? clientRequest.fare_offered;
+    const commissionRate = 0.27;
+    const platformFee = totalFare * commissionRate;
+    const driverEarnings = totalFare * (1 - commissionRate);
     let paymentId: string | null = null;
     let paymentStatus: 'PENDING' | 'PAID' = 'PENDING';
     if (paymentMethod === 'CARD') {
@@ -339,7 +395,7 @@ export const assignDriver = async (data: AssignDriverInput) => {
         }
     });
     return await getByClientRequest(data.id);
-};
+}; */
 export const updateStatus = async (data: UpdateClientRequestInput & { cancelled_by?: 'CLIENT' | 'DRIVER', cancellation_reason?: string }) => {
     const clientRequest = await prisma.clientRequests.findUnique({
         where: { id: data.id }
