@@ -2,7 +2,7 @@ import prisma from '../database/prismaClient.js';
 import { AppError } from '../utils/AppError.js';
 import axios from 'axios';
 import * as DriverWalletService from './driver_wallet.service.js';
-import { processCardPayment, refundCardPayment } from './PaymentService.js';
+import { processCardPayment } from './PaymentService.js';
 import type {
     AssignDriverInput,
     CreateClientRequestInput,
@@ -12,7 +12,6 @@ import type {
 } from '../validators/client_request.validator.js';
 import type { ClientRequestStatus } from '../generated/prisma/enums.js';
 import { getIO } from '../sockets/socketHandler.js';
-import { TransactionType } from '@prisma/client';
 import { cancelTrip } from './cancellation.service.js';
 
 const normalizeBigInt = (obj: any) => JSON.parse(
