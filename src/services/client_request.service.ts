@@ -300,7 +300,7 @@ export const assignDriver = async (data: AssignDriverInput) => {
                 description: `Viaje DogU #${clientRequest.id}`
             });
             if (paymentResult.status !== 'approved') {
-                let rejectionReason = 'La tarjeta no pudo ser procesada.';
+                let rejectionReason = `Rechazo MP: ${paymentResult.status_detail || paymentResult.status}`;
                 if (paymentResult.status_detail === 'cc_rejected_insufficient_amount') {
                     rejectionReason = 'Saldo insuficiente en la tarjeta seleccionada.';
                 } else if (paymentResult.status_detail === 'cc_rejected_bad_filled_other') {
