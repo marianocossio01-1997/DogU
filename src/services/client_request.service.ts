@@ -297,6 +297,30 @@ export const assignDriver = async (data: AssignDriverInput) => {
                 paymentMethodId: mpBrand,
                 transactionAmount: totalFare,
                 payerEmail: clientRequest.client.email,
+                payerFullname: clientRequest.client.fullname,
+                externalReference: `dogu_trip_${clientRequest.id}`,
+                description: `Viaje DogU #${clientRequest.id}`
+            });
+            if (paymentResult.status !== 'approved') {
+                let rejectionReason = `La tarjeta no pudo ser procesada (${paymentResult.status_detail}).`;
+                if (paymentResult.status_detail === 'cc_rejected_insufficient_amount') {
+                    rejectionReason = 'Saldo insuficiente en la tarjeta seleccionada.';
+                } else if (paymentResult.status_detail === 'cc_rejected_bad_filled_other') {
+                    rejectionReason = 'Datos de la tarjeta incorrectos.';
+                } else if (paymentResult.status_detail === 'cc_rejected_call_for_authorize') {
+                    rejectionReason = 'Debes autorizar la transacción con tu banco.';
+                } else if (paymentResult.status_detail === 'cc_rejected_card_disabled') {
+                    rejectionReason = 'La tarjeta se encuentra inhabilitada.';
+                } else if (paymentResult.status_detail === 'cc_rejected_high_risk') {
+                    rejectionReason = 'Pago rechazado por seguridad de Mercado Pago. Probá con otra tarjeta o monto.';
+                }
+                throw new AppError(rejectionReason, 400);
+            }
+            /* const paymentResult = await processCardPayment({
+                token: userCard.card_token,
+                paymentMethodId: mpBrand,
+                transactionAmount: totalFare,
+                payerEmail: clientRequest.client.email,
                 description: `Viaje DogU #${clientRequest.id}`
             });
             if (paymentResult.status !== 'approved') {
@@ -311,7 +335,7 @@ export const assignDriver = async (data: AssignDriverInput) => {
                     rejectionReason = 'La tarjeta se encuentra inhabilitada.';
                 }
                 throw new AppError(rejectionReason, 400);
-            }
+            } */
             paymentId = paymentResult.id?.toString() || null;
             paymentStatus = 'PAID';
         } catch (error: any) {

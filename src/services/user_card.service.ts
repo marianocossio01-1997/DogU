@@ -36,7 +36,6 @@ export const createCard = async (data: {
                     is_default: shouldBeDefault
                 }
             });
-
             return newCard;
         });
     } catch (e) {
@@ -101,7 +100,6 @@ export const deleteCard = async (id_card: number, id_user: number) => {
                     where: { id_user },
                     orderBy: { created_at: 'desc' }
                 });
-
                 if (newestCard) {
                     await tx.userCard.update({
                         where: { id: newestCard.id },
