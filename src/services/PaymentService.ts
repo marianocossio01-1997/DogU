@@ -35,7 +35,6 @@ export const processCardPayment = async ({
     let mpPaymentMethodId = paymentMethodId.toLowerCase();
     if (mpPaymentMethodId === 'mastercard') mpPaymentMethodId = 'master';
     if (mpPaymentMethodId === 'card') mpPaymentMethodId = 'visa';
-
     const bodyData: Record<string, any> = {
       token,
       payment_method_id: mpPaymentMethodId,
