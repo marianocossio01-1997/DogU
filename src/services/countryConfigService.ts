@@ -19,9 +19,9 @@ export class CountryConfigService {
       currency_symbol: country.currency_symbol,
       exchange_rate: rate,
       pricing_usd: {
-        base_fare: pricing?.base_fare_usd ?? 0.08,
+        base_fare: pricing?.base_fare_usd ?? 0.04,
         km_value: pricing?.km_value_usd ?? 1,
-        min_value: pricing?.min_value_usd ?? 0.08,
+        min_value: pricing?.min_value_usd ?? 0.04,
         night_surge_rate: pricing?.night_surge_rate ?? 0.15,
         rain_surge_rate: pricing?.rain_surge_rate ?? 0.25,
         two_pets_surge_rate: pricing?.two_pets_surge_rate ?? 0.20,

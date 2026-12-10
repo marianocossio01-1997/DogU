@@ -77,9 +77,9 @@ model CountryConfig {
 model PricingConfig {
   id                    Int           @id @default(autoincrement())
   id_country            Int
-  base_fare_usd         Float         @default(0.1)
-  km_value_usd          Float         @default(1.1)
-  min_value_usd         Float         @default(0.1)
+  base_fare_usd         Float         @default(0.04)
+  km_value_usd          Float         @default(1)
+  min_value_usd         Float         @default(0.04)
   commission_rate       Float         @default(0.27)
   cancellation_fee_usd  Float         @default(0.5)
   cancellation_fee_rate Float         @default(0.17)
