@@ -1,6 +1,5 @@
-import axios from "axios";
-import prisma from "../database/prismaClient.js";
-import { AppError } from "../utils/AppError.js";
+import prisma from '../database/prismaClient.js';
+import { AppError } from '../utils/AppError.js';
 
 export const createCard = async (data: {
     id_user: number;
