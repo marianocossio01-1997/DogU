@@ -196,15 +196,39 @@ export const requestWithdrawal = async (data: {
             throw new AppError('Saldo insuficiente para realizar el retiro', 400);
         }
 
-        const targetAccount = wallet.cbu_cvu || wallet.alias;
-        if (!targetAccount) {
-            throw new AppError('Debés configurar tu CBU, CVU o Alias antes de retirar ganancias.', 400);
+        let selectedCard = null;
+        if (id_card) {
+            selectedCard = await prisma.userCard.findUnique({
+                where: { id: Number(id_card) }
+            });
         }
+        if (!selectedCard) {
+            selectedCard = await prisma.userCard.findFirst({
+                where: { id_user: targetDriverId, is_default: true }
+            }) || await prisma.userCard.findFirst({
+                where: { id_user: targetDriverId }
+            });
+        }
+
+        const targetAccount = wallet.cbu_cvu || wallet.alias;
+        if (!targetAccount && !selectedCard) {
+            throw new AppError('Debés seleccionar una tarjeta o configurar tu CBU/CVU/Alias antes de retirar ganancias.', 400);
+        }
+
+        const destinationLabel = selectedCard
+            ? `${selectedCard.brand.toUpperCase()} •••• ${selectedCard.last_4}`
+            : targetAccount!;
 
         let mpTransferId = `RET_${Date.now()}`;
         const payoutsEnabled = process.env.MP_PAYOUTS_ENABLED === 'true';
 
         if (payoutsEnabled) {
+            if (!targetAccount) {
+                throw new AppError(
+                    'Para transferir dinero real por Mercado Pago, la cuenta del conductor debe tener su CVU, CBU o Alias asociado.',
+                    400
+                );
+            }
             try {
                 const mpAccessToken = process.env.MP_ACCESS_TOKEN;
                 if (!mpAccessToken) {
@@ -274,12 +298,12 @@ export const requestWithdrawal = async (data: {
             const withdrawal = await tx.withdrawalRequest.create({
                 data: {
                     id_driver_wallet: targetDriverId,
-                    id_card: id_card ?? null,
+                    id_card: selectedCard?.id ?? id_card ?? null,
                     amount: amount,
                     notes: notes
-                        ? `${notes} | Destino: ${targetAccount} (Ref: ${mpTransferId})`
-                        : `Destino: ${targetAccount} (Ref: ${mpTransferId})`,
-                    status: payoutsEnabled ? WithdrawalStatus.APPROVED : WithdrawalStatus.PENDING
+                        ? `${notes} | Destino: ${destinationLabel} (Ref: ${mpTransferId})`
+                        : `Retiro a ${destinationLabel} (Ref: ${mpTransferId})`,
+                    status: (payoutsEnabled && targetAccount) ? WithdrawalStatus.APPROVED : WithdrawalStatus.PENDING
                 }
             });
             const transaction = await tx.walletTransaction.create({
@@ -287,7 +311,7 @@ export const requestWithdrawal = async (data: {
                     id_driver_wallet: targetDriverId,
                     amount: -amount,
                     type: TransactionType.WITHDRAWAL,
-                    description: `Retiro a ${targetAccount} ($${amount.toFixed(2)})`
+                    description: `Retiro a ${destinationLabel} ($${amount.toFixed(2)})`
                 }
             });
             return {
