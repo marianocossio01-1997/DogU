@@ -49,7 +49,7 @@ app.use("/country-config", countryConfigRouter); 
 app.use("/driver_wallet", driverWalletRouter);
 app.use("/user-cards", userCardRouter);
 app.use('/api/payments', paymentRoutes);
-app.use('/api/withdrawals', withdrawalRoutes);
+app.use('/withdrawal', withdrawalRoutes);
 app.use('/cancellation', cancellationRouter);
 app.get("/", (req, res) => {
   res.json({ message: "BIENVENIDOS A TODOS" });
