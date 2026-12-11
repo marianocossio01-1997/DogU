@@ -200,6 +200,7 @@ export const initializaSocket = (server: Httpserver) => {
                     "pet_count": Number(data?.pet_count ?? data?.petCount ?? 1),
                     "is_night_fare": Boolean(data?.is_night_fare ?? data?.isNightFare ?? false),
                     "is_rain_fare": Boolean(data?.is_rain_fare ?? data?.isRainFare ?? false),
+                    "is_emergency": Boolean(data?.is_emergency ?? data?.isEmergency ?? false),
                     "client": updatedClient,
                     "client_image": finalImageUrl,
                     "clientImage": finalImageUrl,
@@ -302,6 +303,7 @@ export const initializaSocket = (server: Httpserver) => {
                         pet_count: Number(reqAny?.pet_count ?? 1),
                         is_night_fare: Boolean(reqAny?.is_night_fare ?? false),
                         is_rain_fare: Boolean(reqAny?.is_rain_fare ?? false),
+                        is_emergency: Boolean(reqAny?.is_emergency ?? false),
                         client: clientData ? {
                             ...clientData,
                             image: finalImageUrl

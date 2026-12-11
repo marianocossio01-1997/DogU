@@ -5,6 +5,7 @@ const prisma = new PrismaClient();
 const DEFAULT_NIGHT_SURGE = 0.15; 
 const DEFAULT_RAIN_SURGE = 0.25; 
 const DEFAULT_TWO_PETS_SURGE = 0.20; 
+const DEFAULT_EMERGENCY_SURGE = 0.20; 
 const countriesData = [
   // ─── AMÉRICA DEL SUR ────────────────────
   { country_code: 'AR', country_name: 'Argentina', currency_code: 'ARS', currency_symbol: '$', exchange_rate: 1640.0, base_fare_usd: 0.04, km_value_usd: 1, min_value_usd: 0.04 },
@@ -104,6 +105,7 @@ async function main() {
           night_surge_rate: DEFAULT_NIGHT_SURGE,
           rain_surge_rate: DEFAULT_RAIN_SURGE,
           two_pets_surge_rate: DEFAULT_TWO_PETS_SURGE,
+          emergency_surge_rate: DEFAULT_EMERGENCY_SURGE,
         },
       });
     } else {
@@ -116,6 +118,7 @@ async function main() {
           night_surge_rate: DEFAULT_NIGHT_SURGE,
           rain_surge_rate: DEFAULT_RAIN_SURGE,
           two_pets_surge_rate: DEFAULT_TWO_PETS_SURGE,
+          emergency_surge_rate: DEFAULT_EMERGENCY_SURGE,
         },
       });
     }

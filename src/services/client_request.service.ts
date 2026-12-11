@@ -62,11 +62,12 @@ const getCountryCodeFromCoordinates = async (lat: number, lng: number, apiKey: s
     }
     return null;
 };
-export const createClientRequest = async (data: CreateClientRequestInput & { pet_count?: number, is_night_fare?: boolean, is_rain_fare?: boolean }) => {
+export const createClientRequest = async (data: CreateClientRequestInput & { pet_count?: number, is_night_fare?: boolean, is_rain_fare?: boolean, is_emergency?: boolean }) => {
     try {
         const petCount = data.pet_count ?? 1;
         const isNight = data.is_night_fare ?? false;
         const isRain = data.is_rain_fare ?? false;
+        const isEmergency = data.is_emergency ?? false;
         const requestId = await prisma.$transaction(async (tx: any) => {
             await tx.$executeRaw`
                 INSERT INTO client_requests(
@@ -75,6 +76,7 @@ export const createClientRequest = async (data: CreateClientRequestInput & { pet
                     pet_count,
                     is_night_fare,
                     is_rain_fare,
+                    is_emergency,
                     pickup_position,
                     destination_position,
                     pickup_description,
@@ -89,6 +91,7 @@ export const createClientRequest = async (data: CreateClientRequestInput & { pet
                     ${petCount},
                     ${isNight},
                     ${isRain},
+                    ${isEmergency},
                     ST_GeomFromText(CONCAT('POINT(', ${data.pickup_lng}, ' ', ${data.pickup_lat}, ')'), 4326),
                     ST_GeomFromText(CONCAT('POINT(', ${data.destination_lng}, ' ', ${data.destination_lat}, ')'), 4326),
                     ${data.pickup_description},
@@ -411,7 +414,8 @@ export const getTimeAndDistance = async (
     destinationLng: number,
     countryCode?: string,
     petCount: number = 1,
-    isRain: boolean = false
+    isRain: boolean = false,
+    isEmergency: boolean = false
 ) => {
     const apikey = process.env.GOOGLE_MAPS_API_KEY;
     if (!apikey) {
@@ -463,13 +467,14 @@ export const getTimeAndDistance = async (
             include: { pricing_configs: true }
         });
     }
-    const pricing = countryConfig?.pricing_configs?.[0] || {
+   const pricing = countryConfig?.pricing_configs?.[0] || {
         base_fare_usd: 0.04,
         km_value_usd: 1,
         min_value_usd: 0.04,
         night_surge_rate: 0.15,
         rain_surge_rate: 0.25,
-        two_pets_surge_rate: 0.20
+        two_pets_surge_rate: 0.20,
+        emergency_surge_rate: 0.20
     };
     const exchangeRate = countryConfig?.exchange_rate ?? 1.0;
     const currencyCode = countryConfig?.currency_code ?? 'USD';
@@ -481,7 +486,8 @@ export const getTimeAndDistance = async (
     let surgeMultiplier = 1.0;
     if (isNight) surgeMultiplier += (pricing.night_surge_rate ?? 0.15);
     if (isRain) surgeMultiplier += (pricing.rain_surge_rate ?? 0.25);
-    if (petCount >= 2) surgeMultiplier += (pricing.two_pets_surge_rate ?? 0.20); 
+    if (petCount >= 2) surgeMultiplier += (pricing.two_pets_surge_rate ?? 0.20);
+    if (isEmergency) surgeMultiplier += (pricing.emergency_surge_rate ?? 0.20);
     const totalUsd = baseUsd * surgeMultiplier;
     const recommendedValueLocal = Math.round(totalUsd * exchangeRate);
     return {
@@ -494,6 +500,7 @@ export const getTimeAndDistance = async (
         recommended_value: recommendedValueLocal,
         is_night_fare: isNight,
         is_rain_fare: isRain,
+        is_emergency: isEmergency,
         pet_count: petCount,
         origin_addresses: body.origin_addresses?.[0] ?? 'Origen',
         destination_addresses: body.destination_addresses?.[0] ?? 'Destino',
