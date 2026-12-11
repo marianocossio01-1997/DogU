@@ -37,7 +37,6 @@ export const getOrCreateWallet = async (id_driver: number) => {
         throw new AppError(`Error al obtener o crear la billetera del conductor: ${e.message || e}`, 500);
     }
 };
-
 export const updateBankDetails = async (
     id_driver: number,
     data: {
@@ -65,7 +64,6 @@ export const updateBankDetails = async (
         throw new AppError(`Error al guardar los datos bancarios: ${e.message || e}`, 500);
     }
 };
-
 export const getTransactions = async (id_driver: number) => {
     try {
         const wallet = await getOrCreateWallet(id_driver);
@@ -88,7 +86,6 @@ export const getTransactions = async (id_driver: number) => {
         throw new AppError(`Error al obtener el historial de transacciones: ${e.message || e}`, 500);
     }
 };
-
 export const processTripPayment = async (data: {
     id_client_request: number;
     id_driver: number;
@@ -180,7 +177,6 @@ export const processTripPayment = async (data: {
         throw new AppError(`Error al procesar el pago del viaje en la billetera: ${e.message || e}`, 500);
     }
 };
-
 export const requestWithdrawal = async (data: {
     id_driver: number;
     amount: number;
@@ -191,53 +187,63 @@ export const requestWithdrawal = async (data: {
         const { id_driver, amount, notes, id_card } = data;
         const wallet = await getOrCreateWallet(id_driver);
         const targetDriverId = wallet.id_driver;
-
-        if (Number(wallet.balance) < amount) {
-            throw new AppError('Saldo insuficiente para realizar el retiro', 400);
+        const cleanAmount = Number(Number(amount).toFixed(2));
+        const currentBalance = Number(Number(wallet.balance).toFixed(2));
+        if (cleanAmount <= 0) {
+            throw new AppError('El monto a retirar debe ser mayor a $0.', 400);
         }
-
+        if (currentBalance + 0.01 < cleanAmount) {
+            throw new AppError('Saldo insuficiente para realizar el retiro.', 400);
+        }
+        const safeWithdrawAmount = cleanAmount > currentBalance ? currentBalance : cleanAmount;
         let selectedCard = null;
         if (id_card) {
             selectedCard = await prisma.userCard.findUnique({
                 where: { id: Number(id_card) }
             });
         }
-        if (!selectedCard) {
+        if (!selectedCard && !wallet.cbu_cvu && !wallet.alias) {
             selectedCard = await prisma.userCard.findFirst({
                 where: { id_user: targetDriverId, is_default: true }
             }) || await prisma.userCard.findFirst({
                 where: { id_user: targetDriverId }
             });
         }
-
-        const targetAccount = wallet.cbu_cvu || wallet.alias;
+        const targetCbuCvu = wallet.cbu_cvu?.trim() || '';
+        const targetAlias = wallet.alias?.trim() || '';
+        const targetAccount = targetCbuCvu || targetAlias;
         if (!targetAccount && !selectedCard) {
-            throw new AppError('Debés seleccionar una tarjeta o configurar tu CBU/CVU/Alias antes de retirar ganancias.', 400);
+            throw new AppError('Debés configurar tu CBU, CVU o Alias antes de retirar ganancias.', 400);
         }
-
-        const destinationLabel = selectedCard
-            ? `${selectedCard.brand.toUpperCase()} •••• ${selectedCard.last_4}`
-            : targetAccount!;
-
+        const destinationLabel = targetAccount
+        ? (targetCbuCvu ? `CVU/CBU ${targetCbuCvu}` : `Alias ${targetAlias}`)
+        : `${selectedCard!.brand.toUpperCase()} •••• ${selectedCard!.last_4}`;
         let mpTransferId = `RET_${Date.now()}`;
         const payoutsEnabled = process.env.MP_PAYOUTS_ENABLED === 'true';
-
         if (payoutsEnabled) {
             if (!targetAccount) {
                 throw new AppError(
-                    'Para transferir dinero real por Mercado Pago, la cuenta del conductor debe tener su CVU, CBU o Alias asociado.',
+                    'Para transferir dinero real por Mercado Pago, el conductor debe tener un CVU, CBU o Alias asociado.',
                     400
                 );
             }
+            const cleanCuil = (wallet.tax_id || '').replace(/\D/g, '');
+            if (cleanCuil.length !== 11) {
+                throw new AppError(
+                    'El conductor debe tener un CUIL/CUIT válido de 11 dígitos asociado para recibir transferencias.',
+                    400
+                );
+            }
+            const mpAccessToken = process.env.MP_ACCESS_TOKEN;
+            if (!mpAccessToken) {
+                throw new AppError('Error de configuración en el servidor (MP_ACCESS_TOKEN no definido).', 500);
+            }
             try {
-                const mpAccessToken = process.env.MP_ACCESS_TOKEN;
-                if (!mpAccessToken) {
-                    throw new AppError('Error de configuración en el servidor (MP_ACCESS_TOKEN no definido)', 500);
-                }
+                const idempotencyKey = `withdrawal_${targetDriverId}_${Date.now()}`;
                 const transferResponse = await axios.post(
                     'https://api.mercadopago.com/v1/transaction-intent/process',
                     {
-                        external_reference: `withdrawal_${targetDriverId}_${Date.now()}`,
+                        external_reference: idempotencyKey,
                         point_of_interaction: {
                             type: 'API'
                         },
@@ -245,32 +251,32 @@ export const requestWithdrawal = async (data: {
                             from: {
                                 accounts: [
                                     {
-                                        amount: Number(amount.toFixed(2))
+                                        amount: safeWithdrawAmount
                                     }
                                 ]
                             },
                             to: {
                                 accounts: [
                                     {
-                                        type: wallet.cbu_cvu ? 'CBU' : 'ALIAS',
+                                        type: targetCbuCvu ? 'CBU' : 'ALIAS',
                                         value: targetAccount,
                                         owner: {
                                             identification: {
                                                 type: 'CUIL',
-                                                number: (wallet.tax_id || '').replace(/\D/g, '')
+                                                number: cleanCuil
                                             }
                                         }
                                     }
                                 ]
                             },
-                            total_amount: Number(amount.toFixed(2))
+                            total_amount: safeWithdrawAmount
                         }
                     },
                     {
                         headers: {
                             'Authorization': `Bearer ${mpAccessToken.trim()}`,
                             'Content-Type': 'application/json',
-                            'X-Idempotency-Key': `withdrawal_${targetDriverId}_${Date.now()}`
+                            'X-Idempotency-Key': idempotencyKey
                         }
                     }
                 );
@@ -279,39 +285,35 @@ export const requestWithdrawal = async (data: {
                 }
             } catch (mpError: any) {
                 console.error("🚨 Error ejecutando la transferencia en Mercado Pago:", mpError?.response?.data || mpError?.message);
-                throw new AppError(
-                    `No se pudo procesar la transferencia: ${mpError?.response?.data?.message || 'Revisá tus credenciales y datos bancarios.'}`,
-                    400
-                );
+                const mpMsg = mpError?.response?.data?.message || mpError?.response?.data?.error || 'Revisá tus credenciales de Mercado Pago y los datos bancarios.';
+                throw new AppError(`No se pudo procesar la transferencia en Mercado Pago: ${mpMsg}`, 400);
             }
         }
-
+        const newCalculatedBalance = Number((currentBalance - safeWithdrawAmount).toFixed(2));
         const result = await prisma.$transaction(async (tx) => {
             const updatedWallet = await tx.driverWallet.update({
                 where: { id_driver: targetDriverId },
                 data: {
-                    balance: {
-                        decrement: amount
-                    }
+                    balance: newCalculatedBalance
                 }
             });
             const withdrawal = await tx.withdrawalRequest.create({
                 data: {
                     id_driver_wallet: targetDriverId,
                     id_card: selectedCard?.id ?? id_card ?? null,
-                    amount: amount,
+                    amount: safeWithdrawAmount,
                     notes: notes
-                        ? `${notes} | Destino: ${destinationLabel} (Ref: ${mpTransferId})`
-                        : `Retiro a ${destinationLabel} (Ref: ${mpTransferId})`,
+                    ? `${notes} | Destino: ${destinationLabel} (Ref: ${mpTransferId})`
+                    : `Retiro a ${destinationLabel} (Ref: ${mpTransferId})`,
                     status: (payoutsEnabled && targetAccount) ? WithdrawalStatus.APPROVED : WithdrawalStatus.PENDING
                 }
             });
             const transaction = await tx.walletTransaction.create({
                 data: {
                     id_driver_wallet: targetDriverId,
-                    amount: -amount,
+                    amount: -safeWithdrawAmount,
                     type: TransactionType.WITHDRAWAL,
-                    description: `Retiro a ${destinationLabel} ($${amount.toFixed(2)})`
+                    description: `Retiro a ${destinationLabel} ($${safeWithdrawAmount.toFixed(2)})`
                 }
             });
             return {
@@ -320,7 +322,6 @@ export const requestWithdrawal = async (data: {
                 transaction
             };
         });
-
         try {
             getIO().emit(`wallet_updated/${targetDriverId}`, {
                 id_driver: targetDriverId,
@@ -329,14 +330,12 @@ export const requestWithdrawal = async (data: {
         } catch (socketErr) {
             console.warn("⚠️ No se pudo emitir evento por Socket:", socketErr);
         }
-
         return result;
     } catch (e: any) {
         if (e instanceof AppError) throw e;
         throw new AppError(`Error al procesar el retiro: ${e.message || e}`, 500);
     }
 };
-
 export const getWithdrawalHistory = async (id_driver: number) => {
     try {
         const wallet = await getOrCreateWallet(id_driver);
@@ -349,7 +348,6 @@ export const getWithdrawalHistory = async (id_driver: number) => {
         throw new AppError(`Error al obtener el historial de retiros: ${e.message || e}`, 500);
     }
 };
-
 export const addTransaction = async (data: {
     id_driver: number;
     id_client_request?: number;
@@ -438,6 +436,33 @@ export const getOrCreateWallet = async (id_driver: number) => {
         throw new AppError(`Error al obtener o crear la billetera del conductor: ${e.message || e}`, 500);
     }
 };
+export const updateBankDetails = async (
+    id_driver: number,
+    data: {
+        bank_name?: string;
+        cbu_cvu?: string;
+        alias?: string;
+        account_holder_name?: string;
+        tax_id?: string;
+    }
+) => {
+    try {
+        const wallet = await getOrCreateWallet(id_driver);
+        return await prisma.driverWallet.update({
+            where: { id_driver: wallet.id_driver },
+            data: {
+                ...(data.bank_name !== undefined ? { bank_name: data.bank_name } : {}),
+                ...(data.cbu_cvu !== undefined ? { cbu_cvu: data.cbu_cvu } : {}),
+                ...(data.alias !== undefined ? { alias: data.alias } : {}),
+                ...(data.account_holder_name !== undefined ? { account_holder_name: data.account_holder_name } : {}),
+                ...(data.tax_id !== undefined ? { tax_id: data.tax_id } : {}),
+            }
+        });
+    } catch (e: any) {
+        if (e instanceof AppError) throw e;
+        throw new AppError(`Error al guardar los datos bancarios: ${e.message || e}`, 500);
+    }
+};
 export const getTransactions = async (id_driver: number) => {
     try {
         const wallet = await getOrCreateWallet(id_driver);
@@ -495,11 +520,11 @@ export const processTripPayment = async (data: {
             if (payment_method === PaymentMethod.CASH) {
                 amountTransaction = -platformFee;
                 type = TransactionType.TRIP_COMMISSION_DEBIT;
-                description = `Comisión del 20% por viaje #${id_client_request} (Efectivo)`;
+                description = `Comisión del 27% por viaje #${id_client_request} (Efectivo)`;
             } else {
                 amountTransaction = driverEarnings;
                 type = TransactionType.TRIP_EARNING_CREDIT;
-                description = `Acreditación del 80% por viaje #${id_client_request} (Pago digital)`;
+                description = `Acreditación del 73% por viaje #${id_client_request} (Pago digital)`;
             }
             await tx.clientRequests.update({
                 where: { id: id_client_request },
@@ -564,24 +589,70 @@ export const requestWithdrawal = async (data: {
         if (Number(wallet.balance) < amount) {
             throw new AppError('Saldo insuficiente para realizar el retiro', 400);
         }
-        const driverUser = await prisma.user.findUnique({
-            where: { id: targetDriverId }
-        });
+        let selectedCard = null;
+        if (id_card) {
+            selectedCard = await prisma.userCard.findUnique({
+                where: { id: Number(id_card) }
+            });
+        }
+        if (!selectedCard) {
+            selectedCard = await prisma.userCard.findFirst({
+                where: { id_user: targetDriverId, is_default: true }
+            }) || await prisma.userCard.findFirst({
+                where: { id_user: targetDriverId }
+            });
+        }
         const targetAccount = wallet.cbu_cvu || wallet.alias;
-        let mpTransferId = `SIMULATED_${Date.now()}`;
-        if (targetAccount) {
+        if (!targetAccount && !selectedCard) {
+            throw new AppError('Debés seleccionar una tarjeta o configurar tu CBU/CVU/Alias antes de retirar ganancias.', 400);
+        }
+        const destinationLabel = selectedCard
+        ? `${selectedCard.brand.toUpperCase()} •••• ${selectedCard.last_4}`
+        : targetAccount!;
+        let mpTransferId = `RET_${Date.now()}`;
+        const payoutsEnabled = process.env.MP_PAYOUTS_ENABLED === 'true';
+        if (payoutsEnabled) {
+            if (!targetAccount) {
+                throw new AppError(
+                    'Para transferir dinero real por Mercado Pago, la cuenta del conductor debe tener su CVU, CBU o Alias asociado.',
+                    400
+                );
+            }
             try {
                 const mpAccessToken = process.env.MP_ACCESS_TOKEN;
                 if (!mpAccessToken) {
                     throw new AppError('Error de configuración en el servidor (MP_ACCESS_TOKEN no definido)', 500);
                 }
                 const transferResponse = await axios.post(
-                    'https://api.mercadopago.com/v1/transfers',
+                    'https://api.mercadopago.com/v1/transaction-intent/process',
                     {
-                        amount: amount,
-                        description: `Retiro de ganancias DogU para conductor #${targetDriverId}`,
-                        receiver_allocation: {
-                            ...(wallet.cbu_cvu ? { cbu: wallet.cbu_cvu } : { alias: wallet.alias })
+                        external_reference: `withdrawal_${targetDriverId}_${Date.now()}`,
+                        point_of_interaction: {
+                            type: 'API'
+                        },
+                        transaction: {
+                            from: {
+                                accounts: [
+                                    {
+                                        amount: Number(amount.toFixed(2))
+                                    }
+                                ]
+                            },
+                            to: {
+                                accounts: [
+                                    {
+                                        type: wallet.cbu_cvu ? 'CBU' : 'ALIAS',
+                                        value: targetAccount,
+                                        owner: {
+                                            identification: {
+                                                type: 'CUIL',
+                                                number: (wallet.tax_id || '').replace(/\D/g, '')
+                                            }
+                                        }
+                                    }
+                                ]
+                            },
+                            total_amount: Number(amount.toFixed(2))
                         }
                     },
                     {
@@ -592,7 +663,7 @@ export const requestWithdrawal = async (data: {
                         }
                     }
                 );
-                if (transferResponse.data && transferResponse.data.id) {
+                if (transferResponse.data?.id) {
                     mpTransferId = transferResponse.data.id.toString();
                 }
             } catch (mpError: any) {
@@ -615,10 +686,12 @@ export const requestWithdrawal = async (data: {
             const withdrawal = await tx.withdrawalRequest.create({
                 data: {
                     id_driver_wallet: targetDriverId,
-                    id_card: id_card ?? null,
+                    id_card: selectedCard?.id ?? id_card ?? null,
                     amount: amount,
-                    notes: notes ? `${notes} (Transfer ID: ${mpTransferId})` : `Transfer ID: ${mpTransferId}`,
-                    status: WithdrawalStatus.APPROVED
+                    notes: notes
+                        ? `${notes} | Destino: ${destinationLabel} (Ref: ${mpTransferId})`
+                        : `Retiro a ${destinationLabel} (Ref: ${mpTransferId})`,
+                    status: (payoutsEnabled && targetAccount) ? WithdrawalStatus.APPROVED : WithdrawalStatus.PENDING
                 }
             });
             const transaction = await tx.walletTransaction.create({
@@ -626,7 +699,7 @@ export const requestWithdrawal = async (data: {
                     id_driver_wallet: targetDriverId,
                     amount: -amount,
                     type: TransactionType.WITHDRAWAL,
-                    description: `Retiro acreditado a la cuenta ($${amount})`
+                    description: `Retiro a ${destinationLabel} ($${amount.toFixed(2)})`
                 }
             });
             return {
@@ -708,6 +781,5 @@ export const addTransaction = async (data: {
         if (e instanceof AppError) throw e;
         throw new AppError(`Error al agregar la transacción: ${e.message || e}`, 500);
     }
-};  
-
+};
  */
