@@ -12,6 +12,7 @@ export const createClientRequestSchema = z.object({
     pet_count: z.coerce.number().int().min(1).max(2).optional().default(1),
     is_night_fare: z.boolean().optional().default(false),
     is_rain_fare: z.boolean().optional().default(false),
+    is_emergency: z.boolean().optional().default(false),
 });
 export const assingDriverSchema = z.object({
     id: z.coerce.number().refine((val) => val > 0, { message: "El id de la solicitud es obligatorio" }),
@@ -32,6 +33,7 @@ export const updateDriverRatingSchema = z.object({
     id: z.coerce.number().refine((val) => val > 0, { message: "El id de la solicitud es obligatorio" }),
     driver_rating: z.coerce.number().refine((val) => val > 0, { message: "La calificación del conductor es obligatoria" }),
 });
+
 export type CreateClientRequestInput = z.infer<typeof createClientRequestSchema>;
 export type AssignDriverInput = z.infer<typeof assingDriverSchema>;
 export type UpdateClientRequestInput = z.infer<typeof updateClientRequestSchema>;

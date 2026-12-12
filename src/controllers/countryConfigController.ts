@@ -19,7 +19,6 @@ export class CountryConfigController {
     try {
       const code = req.params.code;
       const validatedData = updateCountryConfigSchema.parse(req.body);
-
       if (!validatedData.exchange_rate) {
         return res.status(400).json({ ok: false, message: 'Se requiere el campo exchange_rate' });
       }

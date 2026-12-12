@@ -127,6 +127,7 @@ export const getByClientRequestCreated = async (id: number) => {
             CR.pet_count,
             CR.is_night_fare,
             CR.is_rain_fare,
+            CR.is_emergency,
             CR.payment_method,
             CR.payment_status,
             CR.pickup_description,
@@ -186,6 +187,7 @@ export const getByClientRequest = async (id: number) => {
             CR.pet_count,
             CR.is_night_fare,
             CR.is_rain_fare,
+            CR.is_emergency,
             CR.payment_method,
             CR.payment_status,
             CR.pickup_description,
@@ -519,6 +521,7 @@ export const getNearbyClientRequests = async (driverLat: number, driverLng: numb
                 CR.pet_count,
                 CR.is_night_fare,
                 CR.is_rain_fare,
+                CR.is_emergency,
                 CR.payment_method,
                 CR.payment_status,
                 CR.pickup_description,
@@ -555,7 +558,7 @@ export const getNearbyClientRequests = async (driverLat: number, driverLng: numb
             HAVING
                 distance <= 7000
             ORDER BY 
-                CR.id DESC
+                CR.is_emergency DESC, CR.id DESC
         `;
         if (!rawData || !rawData.length) return [];
         const data = rawData.map((item: any) => ({
@@ -617,6 +620,7 @@ export const getByClientAssigned = async (id_client: number) => {
             CR.pet_count,
             CR.is_night_fare,
             CR.is_rain_fare,
+            CR.is_emergency,
             CR.payment_method,
             CR.payment_status,
             CR.pickup_description,
@@ -704,6 +708,7 @@ export const getByDriverAssigned = async (id_driver_assigned: number) => {
             CR.pet_count,
             CR.is_night_fare,
             CR.is_rain_fare,
+            CR.is_emergency,
             CR.payment_method,
             CR.payment_status,
             CR.pickup_description,

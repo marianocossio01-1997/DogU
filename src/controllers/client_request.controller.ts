@@ -105,6 +105,8 @@ export const getTimeAndDistance = async (req: Request, res: Response, next: Next
         const petCount = rawPetCount ? Number(rawPetCount) : 1;
         const rawIsRain = String(req.query.isRain ?? req.query.is_rain ?? req.params.is_rain ?? 'false').toLowerCase();
         const isRain = rawIsRain === 'true' || rawIsRain === '1';
+        const rawIsEmergency = String(req.query.isEmergency ?? req.query.is_emergency ?? req.params.is_emergency ?? 'false').toLowerCase();
+        const isEmergency = rawIsEmergency === 'true' || rawIsEmergency === '1';
         if (isNaN(originLat) || isNaN(originLng) || isNaN(destinationLat) || isNaN(destinationLng)) {
             return res.status(400).json({ message: "Las coordenadas de origen y destino son requeridas y deben ser números válidos" });
         }
@@ -115,7 +117,8 @@ export const getTimeAndDistance = async (req: Request, res: Response, next: Next
             destinationLng,
             countryCode,
             petCount,
-            isRain
+            isRain,
+            isEmergency
         );
         return res.status(200).json(data);
     } catch (error) {
