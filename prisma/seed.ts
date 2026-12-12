@@ -3,7 +3,7 @@ import { PrismaClient } from '@prisma/client';
 
 const prisma = new PrismaClient();
 const DEFAULT_NIGHT_SURGE = 0.15; 
-const DEFAULT_RAIN_SURGE = 0.25; 
+const DEFAULT_RAIN_SURGE = 0.20; 
 const DEFAULT_TWO_PETS_SURGE = 0.20; 
 const DEFAULT_EMERGENCY_SURGE = 0.20; 
 const countriesData = [

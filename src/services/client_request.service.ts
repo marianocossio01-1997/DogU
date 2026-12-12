@@ -474,7 +474,7 @@ export const getTimeAndDistance = async (
         km_value_usd: 1,
         min_value_usd: 0.04,
         night_surge_rate: 0.15,
-        rain_surge_rate: 0.25,
+        rain_surge_rate: 0.20,
         two_pets_surge_rate: 0.20,
         emergency_surge_rate: 0.20
     };
@@ -487,7 +487,7 @@ export const getTimeAndDistance = async (
     const isNight = currentHour >= 22 || currentHour < 6;
     let surgeMultiplier = 1.0;
     if (isNight) surgeMultiplier += (pricing.night_surge_rate ?? 0.15);
-    if (isRain) surgeMultiplier += (pricing.rain_surge_rate ?? 0.25);
+    if (isRain) surgeMultiplier += (pricing.rain_surge_rate ?? 0.20);
     if (petCount >= 2) surgeMultiplier += (pricing.two_pets_surge_rate ?? 0.20);
     if (isEmergency) surgeMultiplier += (pricing.emergency_surge_rate ?? 0.20);
     const totalUsd = baseUsd * surgeMultiplier;

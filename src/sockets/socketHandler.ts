@@ -426,7 +426,6 @@ export const initializaSocket = (server: Httpserver) => {
                 };
                 io.emit("client_request_cancelled", cancelPayload);
                 io.emit(`new_status_trip/${idClientRequest}`, cancelPayload);
-
                 if (result.idDriverAssigned && result.newDriverWalletBalance !== null) {
                     io.emit(`wallet_updated/${result.idDriverAssigned}`, {
                         id_driver: result.idDriverAssigned,
