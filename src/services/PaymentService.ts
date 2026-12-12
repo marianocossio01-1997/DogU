@@ -34,7 +34,6 @@ export const processCardPayment = async ({
         payment_method_id: paymentMethodId.toLowerCase(),
       } as any;
     }
-
     const accessToken = process.env.MP_ACCESS_TOKEN;
     if (!accessToken) {
       throw new Error("🚨 MP_ACCESS_TOKEN no está configurado en Railway.");
