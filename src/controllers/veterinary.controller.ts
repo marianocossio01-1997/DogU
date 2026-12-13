@@ -1,6 +1,6 @@
 import type { Request, Response } from 'express';
 import { createVeterinarySchema, nearbyVeterinariesQuerySchema, updateVeterinarySchema } from '../validators/veterinary.validator.js';
-import { createVeterinaryPlace, deleteVeterinaryPlace, getNearbyPartnerVeterinaries, updateVeterinaryPlace } from '../services/veterinary.service.js';
+import { createVeterinaryPlace, deleteVeterinaryPlace, getNearbyPartnerVeterinaries, setVeterinaryTierByGooglePlace, updateVeterinaryPlace } from '../services/veterinary.service.js';
 
 export const getNearbyVeterinaries = async (req: Request, res: Response) => {
   try {
@@ -20,6 +20,18 @@ export const getNearbyVeterinaries = async (req: Request, res: Response) => {
   } catch (error) {
     console.error('🚨 Error obteniendo veterinarias asociadas:', error);
     return res.status(500).json({ message: 'Error interno al obtener veterinarias' });
+  }
+};
+export const promoteGoogleVeterinary = async (req: Request, res: Response) => {
+  try {
+    const { placeId, tier, phone, openingHours, description } = req.body;
+    if (!placeId || !['free', 'featured', 'premium'].includes(tier)) {
+      return res.status(400).json({ message: 'Debes enviar placeId y tier (premium, featured o free)' });
+    }
+    const vet = await setVeterinaryTierByGooglePlace(placeId, tier, { phone, openingHours, description });
+    return res.status(200).json({ success: true, data: vet });
+  } catch (error: any) {
+    return res.status(500).json({ message: error.message || 'Error al actualizar categoría de veterinaria' });
   }
 };
 export const createVeterinary = async (req: Request, res: Response) => {

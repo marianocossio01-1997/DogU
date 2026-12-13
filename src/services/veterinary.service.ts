@@ -1,4 +1,5 @@
 import { PrismaClient } from '@prisma/client';
+import axios from 'axios';
 
 const prisma = new PrismaClient();
 function calculateDistanceMeters(lat1: number, lon1: number, lat2: number, lon2: number): number {
@@ -32,6 +33,51 @@ export const getNearbyPartnerVeterinaries = async (lat: number, lng: number, rad
       imageUrl: vet.imageUrl,
       description: vet.description,
     }));
+};
+export const setVeterinaryTierByGooglePlace = async (
+  placeId: string,
+  tier: 'free' | 'featured' | 'premium',
+  overrides?: { phone?: string; openingHours?: string; description?: string }
+) => {
+  const apiKey = process.env.GOOGLE_MAPS_API_KEY;
+  if (!apiKey) throw new Error('Falta GOOGLE_MAPS_API_KEY en el servidor');
+  const url = 'https://maps.googleapis.com/maps/api/place/details/json';
+  const { data } = await axios.get(url, {
+    params: {
+      place_id: placeId,
+      fields: 'name,formatted_address,geometry,formatted_phone_number,opening_hours',
+      language: 'es',
+      key: apiKey,
+    },
+  });
+  if (data.status !== 'OK' || !data.result) {
+    throw new Error(`No se encontró la veterinaria en Google Places (${data.status})`);
+  }
+  const place = data.result;
+  const lat = place.geometry.location.lat;
+  const lng = place.geometry.location.lng;
+  return prisma.veterinaryPlace.upsert({
+    where: { externalId: placeId },
+    update: {
+      tier,
+      isActive: true,
+      ...(overrides?.phone ? { phone: overrides.phone } : {}),
+      ...(overrides?.openingHours ? { openingHours: overrides.openingHours } : {}),
+      ...(overrides?.description ? { description: overrides.description } : {}),
+    },
+    create: {
+      externalId: placeId,
+      name: place.name,
+      address: place.formatted_address || '',
+      lat,
+      lng,
+      tier,
+      phone: overrides?.phone || place.formatted_phone_number || null,
+      openingHours: overrides?.openingHours || place.opening_hours?.weekday_text?.[0] || null,
+      description: overrides?.description || null,
+      isActive: true,
+    },
+  });
 };
 export const createVeterinaryPlace = async (data: any) => {
   return prisma.veterinaryPlace.create({ data });
