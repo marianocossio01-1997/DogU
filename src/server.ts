@@ -19,7 +19,7 @@ import userCardRouter from "./routes/user_card.routes.js";
 import withdrawalRoutes from './routes/WithdrawalRoutes.js';
 import paymentRoutes from './routes/PaymentRoutes.js';
 import cancellationRouter from './routes/cancellation.routes.js';
-import veterinaryRouter from './routes/veterinary.routes.js'; // <--- 1. IMPORTAR
+import veterinaryRouter from './routes/veterinary.routes.js';
 import { initializaSocket } from './sockets/socketHandler.js';
 
 dotenv.config();
@@ -57,10 +57,10 @@ app.get("/", (req, res) => {
   res.json({ message: "BIENVENIDOS A TODOS" });
 });
 app.use(errorHandler);
-
 const server = http.createServer(app);
 initializaSocket(server);
 const PORT = process.env.PORT || 3000;
 server.listen(Number(PORT), "0.0.0.0", () => {
   console.log(`Servidor corriendo en el puerto ${PORT}`);
 });
+
