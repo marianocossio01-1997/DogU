@@ -20,6 +20,7 @@ import withdrawalRoutes from './routes/WithdrawalRoutes.js';
 import paymentRoutes from './routes/PaymentRoutes.js';
 import cancellationRouter from './routes/cancellation.routes.js';
 import veterinaryRouter from './routes/veterinary.routes.js';
+import passwordRecoveryRoutes from './routes/password_recovery.routes.js';
 import { initializaSocket } from './sockets/socketHandler.js';
 
 dotenv.config();
@@ -53,6 +54,7 @@ app.use('/api/payments', paymentRoutes);
 app.use('/withdrawal', withdrawalRoutes);
 app.use('/cancellation', cancellationRouter);
 app.use('/veterinaries', veterinaryRouter); 
+app.use('/api/auth', passwordRecoveryRoutes);
 app.get("/", (req, res) => {
   res.json({ message: "BIENVENIDOS A TODOS" });
 });
