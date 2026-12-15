@@ -297,24 +297,20 @@ export const assignDriver = async (data: AssignDriverInput) => {
             let mpBrand = userCard.brand.toLowerCase();
             if (mpBrand === 'mastercard') mpBrand = 'master';
             if (mpBrand === 'card') mpBrand = 'visa';
-
             const holderParts = (userCard.card_holder_name || 'Cliente DogU')
-                .trim()
-                .split(/\s+/);
+            .trim()
+            .split(/\s+/);
             const payerFirstName = holderParts[0] || 'Cliente';
             const payerLastName = holderParts.slice(1).join(' ') || 'DogU';
-
             let tokenToUse: string | undefined = userCard.card_token;
             let cardIdToUse: string | undefined = undefined;
             let customerIdToUse: string | undefined = undefined;
-
             if (userCard.card_token.startsWith('mp_vault:')) {
                 const [, savedCustomerId, savedCardId] = userCard.card_token.split(':');
                 customerIdToUse = savedCustomerId;
                 cardIdToUse = savedCardId;
                 tokenToUse = undefined;
             }
-
             const paymentResult = await processCardPayment({
                 ...(tokenToUse ? { token: tokenToUse } : {}),
                 ...(cardIdToUse ? { cardId: cardIdToUse } : {}),
@@ -327,7 +323,6 @@ export const assignDriver = async (data: AssignDriverInput) => {
                 description: `Viaje DogU #${clientRequest.id}`,
                 externalReference: `DOGU_TRIP_${clientRequest.id}`,
             });
-
             if (paymentResult.status !== 'approved') {
                 let rejectionReason = `Rechazo MP: ${paymentResult.status_detail || paymentResult.status}`;
                 if (paymentResult.status_detail === 'cc_rejected_insufficient_amount') {

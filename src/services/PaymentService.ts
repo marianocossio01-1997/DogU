@@ -17,13 +17,11 @@ interface CardPaymentInput {
   externalReference?: string;
   customerId?: string;
 }
-
 export const createFreshTokenFromCardId = async (cardId: string): Promise<string> => {
   const accessToken = process.env.MP_ACCESS_TOKEN?.trim();
   if (!accessToken) {
     throw new Error('🚨 MP_ACCESS_TOKEN no está configurado en Railway.');
   }
-
   const response = await axios.post(
     'https://api.mercadopago.com/v1/card_tokens',
     { card_id: cardId },
@@ -34,14 +32,11 @@ export const createFreshTokenFromCardId = async (cardId: string): Promise<string
       },
     }
   );
-
   if (!response.data?.id) {
     throw new Error('No se pudo generar un nuevo card_token desde card_id');
   }
-
   return response.data.id;
 };
-
 export const processCardPayment = async ({
   token,
   cardId,
@@ -62,25 +57,19 @@ export const processCardPayment = async ({
     if (!accessToken || !accessToken.trim().startsWith('APP_USR-')) {
       throw new Error('🚨 MP_ACCESS_TOKEN de producción no está configurado correctamente en Railway.');
     }
-
     const finalToken = cardId ? await createFreshTokenFromCardId(cardId) : token;
     if (!finalToken) {
       throw new Error('Falta token o cardId para procesar el pago.');
     }
-
     const client = new MercadoPagoConfig({
       accessToken: accessToken.trim(),
       options: { timeout: 8000 },
     });
-
     const payment = new Payment(client);
-
     let mpPaymentMethodId = paymentMethodId.toLowerCase();
     if (mpPaymentMethodId === 'mastercard') mpPaymentMethodId = 'master';
     if (mpPaymentMethodId === 'card') mpPaymentMethodId = 'visa';
-
     const cleanDni = payerDni ? String(payerDni).replace(/\D/g, '') : undefined;
-
     const bodyData: Record<string, any> = {
       token: finalToken,
       payment_method_id: mpPaymentMethodId,
@@ -95,13 +84,13 @@ export const processCardPayment = async ({
         ...(payerLastName ? { last_name: payerLastName } : {}),
         ...(customerId ? { id: customerId } : {}),
         ...(cleanDni
-          ? {
-              identification: {
-                type: 'DNI',
-                number: cleanDni,
-              },
-            }
-          : {}),
+        ? {
+            identification: {
+              type: 'DNI',
+              number: cleanDni,
+            },
+          }
+        : {}),
       },
       additional_info: {
         items: [
@@ -120,11 +109,9 @@ export const processCardPayment = async ({
         },
       },
     };
-
     if (issuerId) {
       bodyData.issuer_id = issuerId;
     }
-
     const response = await payment.create({ body: bodyData });
     return response;
   } catch (error: any) {
@@ -137,16 +124,13 @@ export const processCardPayment = async ({
     throw new Error(detailMessage);
   }
 };
-
 export const refundCardPayment = async (paymentId: string, amount?: number) => {
   try {
     const mpAccessToken = process.env.MP_ACCESS_TOKEN;
     if (!mpAccessToken || !mpAccessToken.trim().startsWith('APP_USR-')) {
       throw new Error('🚨 MP_ACCESS_TOKEN de producción no configurado para reembolsos.');
     }
-
     const bodyPayload = amount && amount > 0 ? { amount: Number(amount) } : {};
-
     const response = await axios.post(
       `https://api.mercadopago.com/v1/payments/${paymentId}/refunds`,
       bodyPayload,
@@ -158,7 +142,6 @@ export const refundCardPayment = async (paymentId: string, amount?: number) => {
         },
       }
     );
-
     console.log(
       `✅ Reembolso exitoso en Mercado Pago para Pago #${paymentId}. Monto devuelto: $${amount ?? '100% (TOTAL)'}`,
       response.data

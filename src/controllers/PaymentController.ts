@@ -19,7 +19,6 @@ export class PaymentController {
         externalReference,
         installments,
       } = req.body;
-
       const result = await processCardPayment({
         ...(token ? { token } : {}),
         ...(cardId ? { cardId } : {}),
