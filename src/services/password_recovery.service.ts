@@ -1,7 +1,7 @@
 import crypto from 'crypto';
 import jwt from 'jsonwebtoken';
 import bcrypt from 'bcryptjs';
-import nodemailer from 'nodemailer';
+import axios from 'axios';
 import prisma from '../database/prismaClient.js';
 import { AppError } from '../utils/AppError.js';
 import type { ForgotPasswordInput, ResetPasswordInput } from '../validators/password_recovery.validator.js';
@@ -18,28 +18,59 @@ const getJwtSecret = (): string => {
   }
   return secret;
 };
-const createMailTransporter = () => {
-  const user = process.env.SMTP_USER || process.env.EMAIL_USER;
-  const pass = process.env.SMTP_PASS || process.env.EMAIL_PASS;
-  if (!user || !pass) {
-    throw new AppError(
-      'Faltan configurar SMTP_USER y SMTP_PASS en las variables de entorno de Railway.',
-      500
-    );
-  }
-  return nodemailer.createTransport({
-    service: 'gmail',
-    auth: {
-      user: user.trim(),
-      pass: pass.trim(),
-    },
-  });
-};
 const hashOtpCode = (email: string, code: string): string => {
   return crypto
     .createHmac('sha256', getJwtSecret())
     .update(`${email.toLowerCase().trim()}:${code.trim()}`)
     .digest('hex');
+};
+const sendRecoveryEmailViaBrevo = async ({
+  toEmail,
+  toName,
+  otpCode,
+}: {
+  toEmail: string;
+  toName: string;
+  otpCode: string;
+}) => {
+  const apiKey = process.env.BREVO_API_KEY?.trim();
+  const senderEmail = (process.env.SMTP_USER || 'newsbillosners1997@gmail.com').trim();
+  if (!apiKey) {
+    throw new AppError('Falta configurar BREVO_API_KEY en las variables de entorno de Railway.', 500);
+  }
+  try {
+    await axios.post(
+      'https://api.brevo.com/v3/smtp/email',
+      {
+        sender: { name: 'DogU Soporte', email: senderEmail },
+        to: [{ email: toEmail, name: toName }],
+        subject: 'Código de recuperación de contraseña - DogU',
+        htmlContent: `
+          <div style="font-family: Arial, sans-serif; max-width: 480px; margin: 0 auto; padding: 24px; border: 1px solid #e5e7eb; border-radius: 12px;">
+            <h2 style="color: #111827; margin-bottom: 8px;">Recuperación de contraseña</h2>
+            <p style="color: #4b5563; font-size: 15px;">Hola <strong>${toName}</strong>,</p>
+            <p style="color: #4b5563; font-size: 15px;">Recibimos una solicitud para restablecer la contraseña de tu cuenta en <strong>DogU</strong>. Usá el siguiente código de verificación:</p>
+            <div style="background-color: #f3f4f6; padding: 16px; border-radius: 8px; text-align: center; margin: 20px 0;">
+              <span style="font-size: 32px; font-weight: bold; letter-spacing: 6px; color: #10b981;">${otpCode}</span>
+            </div>
+            <p style="color: #6b7280; font-size: 13px;">Este código vence en <strong>15 minutos</strong>. Si no solicitaste este cambio, ignorá este mensaje.</p>
+          </div>
+        `,
+      },
+      {
+        headers: {
+          'api-key': apiKey,
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+        },
+        timeout: 10000,
+      }
+    );
+  } catch (error: any) {
+    const detail = error?.response?.data?.message || error?.message || 'Error desconocido';
+    console.error('🚨 Error enviando correo con Brevo:', detail);
+    throw new AppError(`No se pudo enviar el correo: ${detail}`, 502);
+  }
 };
 export const requestPasswordReset = async ({ email }: ForgotPasswordInput) => {
   const normalizedEmail = email.toLowerCase().trim();
@@ -61,23 +92,10 @@ export const requestPasswordReset = async ({ email }: ForgotPasswordInput) => {
     getJwtSecret(),
     { expiresIn: '15m' }
   );
-  const transporter = createMailTransporter();
-  const senderEmail = (process.env.SMTP_USER || process.env.EMAIL_USER || '').trim();
-  await transporter.sendMail({
-    from: `"DogU Soporte" <${senderEmail}>`,
-    to: user.email,
-    subject: 'Código de recuperación de contraseña - DogU',
-    html: `
-      <div style="font-family: Arial, sans-serif; max-width: 480px; margin: 0 auto; padding: 24px; border: 1px solid #e5e7eb; border-radius: 12px;">
-        <h2 style="color: #111827; margin-bottom: 8px;">Recuperación de contraseña</h2>
-        <p style="color: #4b5563; font-size: 15px;">Hola <strong>${user.fullname}</strong>,</p>
-        <p style="color: #4b5563; font-size: 15px;">Recibimos una solicitud para restablecer la contraseña de tu cuenta en <strong>DogU</strong>. Usá el siguiente código de verificación:</p>
-        <div style="background-color: #f3f4f6; padding: 16px; border-radius: 8px; text-align: center; margin: 20px 0;">
-          <span style="font-size: 32px; font-weight: bold; letter-spacing: 6px; color: #10b981;">${otpCode}</span>
-        </div>
-        <p style="color: #6b7280; font-size: 13px;">Este código vence en <strong>15 minutos</strong>. Si no solicitaste este cambio, ignorá este mensaje.</p>
-      </div>
-    `,
+  await sendRecoveryEmailViaBrevo({
+    toEmail: user.email,
+    toName: user.fullname,
+    otpCode,
   });
   return {
     message: 'Enviamos un código de 6 dígitos a tu correo electrónico.',
