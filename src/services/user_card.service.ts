@@ -33,10 +33,11 @@ const saveCardInMercadoPagoVault = async (email: string, initialToken: string) =
         { headers }
     );
     const permanentCardId = saveCardRes.data?.id;
+    const mpPaymentMethodId: string | undefined = saveCardRes.data?.payment_method?.id;
     if (!permanentCardId) {
         throw new AppError('No se pudo guardar la tarjeta en la bóveda de Mercado Pago.', 500);
     }
-    return { customerId, permanentCardId };
+    return { customerId, permanentCardId, mpPaymentMethodId };
 };
 export const createCard = async (data: {
     id_user: number;

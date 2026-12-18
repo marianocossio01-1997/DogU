@@ -17,6 +17,28 @@ interface CardPaymentInput {
   externalReference?: string;
   customerId?: string;
 }
+const normalizePaymentMethodId = (rawBrand: string): string => {
+  const brand = (rawBrand || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .trim();
+
+  if (brand.includes('debvisa') || (brand.includes('visa') && brand.includes('deb'))) {
+    return 'debvisa';
+  }
+  if (brand.includes('debmaster') || (brand.includes('master') && brand.includes('deb'))) {
+    return 'debmaster';
+  }
+  if (brand.includes('visa')) return 'visa';
+  if (brand.includes('master')) return 'master';
+  if (brand.includes('amex') || brand.includes('american')) return 'amex';
+  if (brand.includes('naranja')) return 'naranja';
+  if (brand.includes('cabal')) return 'cabal';
+  if (brand.includes('maestro')) return 'maestro';
+
+  return brand || 'visa';
+};
 export const createFreshTokenFromCardId = async (cardId: string): Promise<string> => {
   const accessToken = process.env.MP_ACCESS_TOKEN?.trim();
   if (!accessToken) {
@@ -66,9 +88,8 @@ export const processCardPayment = async ({
       options: { timeout: 8000 },
     });
     const payment = new Payment(client);
-    let mpPaymentMethodId = paymentMethodId.toLowerCase();
-    if (mpPaymentMethodId === 'mastercard') mpPaymentMethodId = 'master';
-    if (mpPaymentMethodId === 'card') mpPaymentMethodId = 'visa';
+    const mpPaymentMethodId = normalizePaymentMethodId(paymentMethodId);
+    console.log('💳 payment_method_id enviado a MP:', mpPaymentMethodId, '| raw:', paymentMethodId);
     const cleanDni = payerDni ? String(payerDni).replace(/\D/g, '') : undefined;
     const bodyData: Record<string, any> = {
       token: finalToken,
@@ -84,13 +105,13 @@ export const processCardPayment = async ({
         ...(payerLastName ? { last_name: payerLastName } : {}),
         ...(customerId ? { id: customerId } : {}),
         ...(cleanDni
-        ? {
-            identification: {
-              type: 'DNI',
-              number: cleanDni,
-            },
-          }
-        : {}),
+          ? {
+              identification: {
+                type: 'DNI',
+                number: cleanDni,
+              },
+            }
+          : {}),
       },
       additional_info: {
         items: [

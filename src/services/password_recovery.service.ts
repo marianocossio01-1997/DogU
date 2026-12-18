@@ -20,9 +20,9 @@ const getJwtSecret = (): string => {
 };
 const hashOtpCode = (email: string, code: string): string => {
   return crypto
-    .createHmac('sha256', getJwtSecret())
-    .update(`${email.toLowerCase().trim()}:${code.trim()}`)
-    .digest('hex');
+  .createHmac('sha256', getJwtSecret())
+  .update(`${email.toLowerCase().trim()}:${code.trim()}`)
+  .digest('hex');
 };
 const sendRecoveryEmailViaBrevo = async ({
   toEmail,
