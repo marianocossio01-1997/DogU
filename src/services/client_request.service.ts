@@ -262,6 +262,119 @@ export const getByClientRequest = async (id: number) => {
     return normalizeBigInt(formatted);
 };
 export const assignDriver = async (data: AssignDriverInput) => {
+  const clientRequest = await prisma.clientRequests.findUnique({
+    where: { id: data.id },
+    include: { client: true },
+  });
+
+  if (!clientRequest) {
+    throw new AppError('La solicitud de viaje no existe', 404);
+  }
+
+  const paymentMethod = data.payment_method || clientRequest.payment_method || 'CASH';
+  const totalFare = data.fare_assigned ?? clientRequest.fare_offered;
+  const commissionRate = 0.27;
+  const platformFee = totalFare * commissionRate;
+  const driverEarnings = totalFare * (1 - commissionRate);
+
+  let paymentId: string | null = null;
+  let paymentStatus: 'PENDING' | 'PAID' = 'PENDING';
+
+  if (paymentMethod === 'CARD') {
+    let userCard = null;
+    if (data.id_card) {
+      userCard = await prisma.userCard.findUnique({
+        where: { id: data.id_card },
+      });
+    }
+    if (!userCard) {
+      userCard =
+        (await prisma.userCard.findFirst({
+          where: { id_user: clientRequest.id_client, is_default: true },
+        })) ||
+        (await prisma.userCard.findFirst({
+          where: { id_user: clientRequest.id_client },
+        }));
+    }
+    if (!userCard) {
+      throw new AppError('No tienes una tarjeta seleccionada para realizar el pago.', 400);
+    }
+
+    try {
+      const holderParts = (userCard.card_holder_name || 'Cliente DogU').trim().split(/\s+/);
+      const payerFirstName = holderParts[0] || 'Cliente';
+      const payerLastName = holderParts.slice(1).join(' ') || 'DogU';
+
+      let tokenToUse: string | undefined = userCard.card_token;
+      let cardIdToUse: string | undefined = undefined;
+      let customerIdToUse: string | undefined = undefined;
+
+      if (userCard.card_token.startsWith('mp_vault:')) {
+        const [, savedCustomerId, savedCardId] = userCard.card_token.split(':');
+        customerIdToUse = savedCustomerId;
+        cardIdToUse = savedCardId;
+        tokenToUse = undefined;
+      }
+
+      const paymentResult = await processCardPayment({
+        ...(tokenToUse ? { token: tokenToUse } : {}),
+        ...(cardIdToUse ? { cardId: cardIdToUse } : {}),
+        ...(customerIdToUse ? { customerId: customerIdToUse } : {}),
+        paymentMethodId: userCard.brand,
+        transactionAmount: totalFare,
+        payerEmail: clientRequest.client.email,
+        payerFirstName,
+        payerLastName,
+        description: `Viaje DogU #${clientRequest.id}`,
+        externalReference: `DOGU_TRIP_${clientRequest.id}`,
+      });
+
+      if (paymentResult.status !== 'approved') {
+        let rejectionReason = `Rechazo MP: ${paymentResult.status_detail || paymentResult.status}`;
+        if (paymentResult.status_detail === 'cc_rejected_insufficient_amount') {
+          rejectionReason = 'Saldo insuficiente en la tarjeta seleccionada.';
+        } else if (paymentResult.status_detail === 'cc_rejected_bad_filled_other') {
+          rejectionReason = 'Datos de la tarjeta incorrectos.';
+        } else if (paymentResult.status_detail === 'cc_rejected_call_for_authorize') {
+          rejectionReason = 'Debes autorizar la transacción con tu banco.';
+        } else if (paymentResult.status_detail === 'cc_rejected_card_disabled') {
+          rejectionReason = 'La tarjeta se encuentra inhabilitada.';
+        } else if (paymentResult.status_detail === 'cc_rejected_high_risk') {
+          rejectionReason = 'Pago rechazado por seguridad del emisor. Probá con otra tarjeta.';
+        }
+        throw new AppError(rejectionReason, 400);
+      }
+
+      paymentId = paymentResult.id?.toString() || null;
+      paymentStatus = 'PAID';
+    } catch (error: any) {
+      console.error('🚨 Error cobrando tarjeta en assignDriver:', error);
+      if (error instanceof AppError) {
+        throw error;
+      }
+      const errorMsg = error.message || 'Error procesando el cobro en la tarjeta';
+      throw new AppError(errorMsg, 400);
+    }
+  }
+
+  await prisma.clientRequests.update({
+    where: { id: data.id },
+    data: {
+      id_driver_assigned: data.id_driver_assigned,
+      id_card: data.id_card ?? null,
+      status: 'ACCEPTED',
+      fare_assigned: totalFare,
+      platform_fee: platformFee,
+      driver_earnings: driverEarnings,
+      payment_method: paymentMethod,
+      payment_status: paymentStatus,
+      payment_id: paymentId,
+    },
+  });
+
+  return await getByClientRequest(data.id);
+};
+/* export const assignDriver = async (data: AssignDriverInput) => {
     const clientRequest = await prisma.clientRequests.findUnique({
         where: { id: data.id },
         include: { client: true }
@@ -343,7 +456,7 @@ export const assignDriver = async (data: AssignDriverInput) => {
         }
     });
     return await getByClientRequest(data.id);
-};  
+};   */
 export const updateStatus = async (data: UpdateClientRequestInput & { cancelled_by?: 'CLIENT' | 'DRIVER', cancellation_reason?: string }) => {
     const clientRequest = await prisma.clientRequests.findUnique({
         where: { id: data.id }
