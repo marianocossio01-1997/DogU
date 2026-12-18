@@ -18,6 +18,19 @@ interface CardPaymentInput {
   customerId?: string;
 }
 
+const VALID_MP_METHODS = new Set([
+  'visa',
+  'debvisa',
+  'master',
+  'debmaster',
+  'amex',
+  'naranja',
+  'cabal',
+  'debcabal',
+  'maestro',
+  'argencard',
+]);
+
 const normalizePaymentMethodId = (rawBrand: string): string => {
   const brand = (rawBrand || '')
     .toLowerCase()
@@ -31,14 +44,18 @@ const normalizePaymentMethodId = (rawBrand: string): string => {
   if (brand.includes('debmaster') || (brand.includes('master') && brand.includes('deb'))) {
     return 'debmaster';
   }
+  if (brand.includes('debcabal') || (brand.includes('cabal') && brand.includes('deb'))) {
+    return 'debcabal';
+  }
   if (brand.includes('visa')) return 'visa';
   if (brand.includes('master')) return 'master';
   if (brand.includes('amex') || brand.includes('american')) return 'amex';
   if (brand.includes('naranja')) return 'naranja';
   if (brand.includes('cabal')) return 'cabal';
   if (brand.includes('maestro')) return 'maestro';
+  if (brand.includes('argencard')) return 'argencard';
 
-  return brand || 'visa';
+  return brand;
 };
 
 export const createFreshTokenFromCardId = async (cardId: string): Promise<string> => {
@@ -101,7 +118,9 @@ export const processCardPayment = async ({
 
     const bodyData: Record<string, any> = {
       token: finalToken,
-      payment_method_id: mpPaymentMethodId,
+      ...(VALID_MP_METHODS.has(mpPaymentMethodId)
+        ? { payment_method_id: mpPaymentMethodId }
+        : {}),
       transaction_amount: Number(transactionAmount),
       installments: installments ? Number(installments) : 1,
       description,
