@@ -17,7 +17,6 @@ interface CardPaymentInput {
   externalReference?: string;
   customerId?: string;
 }
-
 const VALID_MP_METHODS = new Set([
   'visa',
   'debvisa',
@@ -30,14 +29,12 @@ const VALID_MP_METHODS = new Set([
   'maestro',
   'argencard',
 ]);
-
 const normalizePaymentMethodId = (rawBrand: string): string => {
   const brand = (rawBrand || '')
-    .toLowerCase()
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .trim();
-
+  .toLowerCase()
+  .normalize('NFD')
+  .replace(/[\u0300-\u036f]/g, '')
+  .trim();
   if (brand.includes('debvisa') || (brand.includes('visa') && brand.includes('deb'))) {
     return 'debvisa';
   }
@@ -54,10 +51,8 @@ const normalizePaymentMethodId = (rawBrand: string): string => {
   if (brand.includes('cabal')) return 'cabal';
   if (brand.includes('maestro')) return 'maestro';
   if (brand.includes('argencard')) return 'argencard';
-
   return brand;
 };
-
 export const createFreshTokenFromCardId = async (cardId: string): Promise<string> => {
   const accessToken = process.env.MP_ACCESS_TOKEN?.trim();
   if (!accessToken) {
@@ -78,7 +73,6 @@ export const createFreshTokenFromCardId = async (cardId: string): Promise<string
   }
   return response.data.id;
 };
-
 export const processCardPayment = async ({
   token,
   cardId,
@@ -99,28 +93,23 @@ export const processCardPayment = async ({
     if (!accessToken || !accessToken.trim().startsWith('APP_USR-')) {
       throw new Error('🚨 MP_ACCESS_TOKEN de producción no está configurado correctamente en Railway.');
     }
-
     const finalToken = cardId ? await createFreshTokenFromCardId(cardId) : token;
     if (!finalToken) {
       throw new Error('Falta token o cardId para procesar el pago.');
     }
-
     const client = new MercadoPagoConfig({
       accessToken: accessToken.trim(),
       options: { timeout: 8000 },
     });
     const payment = new Payment(client);
-
     const mpPaymentMethodId = normalizePaymentMethodId(paymentMethodId);
     console.log('💳 payment_method_id enviado a MP:', mpPaymentMethodId, '| raw:', paymentMethodId);
-
     const cleanDni = payerDni ? String(payerDni).replace(/\D/g, '') : undefined;
-
     const bodyData: Record<string, any> = {
       token: finalToken,
       ...(VALID_MP_METHODS.has(mpPaymentMethodId)
-        ? { payment_method_id: mpPaymentMethodId }
-        : {}),
+      ? { payment_method_id: mpPaymentMethodId }
+      : {}),
       transaction_amount: Number(transactionAmount),
       installments: installments ? Number(installments) : 1,
       description,
@@ -132,13 +121,13 @@ export const processCardPayment = async ({
         ...(payerLastName ? { last_name: payerLastName } : {}),
         ...(customerId ? { id: customerId } : {}),
         ...(cleanDni
-          ? {
-              identification: {
-                type: 'DNI',
-                number: cleanDni,
-              },
-            }
-          : {}),
+        ? {
+          identification: {
+            type: 'DNI',
+            number: cleanDni,
+          },
+        }
+      : {}),
       },
       additional_info: {
         items: [
@@ -157,11 +146,9 @@ export const processCardPayment = async ({
         },
       },
     };
-
     if (issuerId) {
       bodyData.issuer_id = issuerId;
     }
-
     const response = await payment.create({ body: bodyData });
     return response;
   } catch (error: any) {
@@ -174,7 +161,6 @@ export const processCardPayment = async ({
     throw new Error(detailMessage);
   }
 };
-
 export const refundCardPayment = async (paymentId: string, amount?: number) => {
   try {
     const mpAccessToken = process.env.MP_ACCESS_TOKEN;

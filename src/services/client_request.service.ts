@@ -270,16 +270,13 @@ export const assignDriver = async (data: AssignDriverInput) => {
   if (!clientRequest) {
     throw new AppError('La solicitud de viaje no existe', 404);
   }
-
   const paymentMethod = data.payment_method || clientRequest.payment_method || 'CASH';
   const totalFare = data.fare_assigned ?? clientRequest.fare_offered;
   const commissionRate = 0.27;
   const platformFee = totalFare * commissionRate;
   const driverEarnings = totalFare * (1 - commissionRate);
-
   let paymentId: string | null = null;
   let paymentStatus: 'PENDING' | 'PAID' = 'PENDING';
-
   if (paymentMethod === 'CARD') {
     let userCard = null;
     if (data.id_card) {
@@ -299,23 +296,19 @@ export const assignDriver = async (data: AssignDriverInput) => {
     if (!userCard) {
       throw new AppError('No tienes una tarjeta seleccionada para realizar el pago.', 400);
     }
-
     try {
       const holderParts = (userCard.card_holder_name || 'Cliente DogU').trim().split(/\s+/);
       const payerFirstName = holderParts[0] || 'Cliente';
       const payerLastName = holderParts.slice(1).join(' ') || 'DogU';
-
       let tokenToUse: string | undefined = userCard.card_token;
       let cardIdToUse: string | undefined = undefined;
       let customerIdToUse: string | undefined = undefined;
-
       if (userCard.card_token.startsWith('mp_vault:')) {
         const [, savedCustomerId, savedCardId] = userCard.card_token.split(':');
         customerIdToUse = savedCustomerId;
         cardIdToUse = savedCardId;
         tokenToUse = undefined;
       }
-
       const paymentResult = await processCardPayment({
         ...(tokenToUse ? { token: tokenToUse } : {}),
         ...(cardIdToUse ? { cardId: cardIdToUse } : {}),
@@ -328,7 +321,6 @@ export const assignDriver = async (data: AssignDriverInput) => {
         description: `Viaje DogU #${clientRequest.id}`,
         externalReference: `DOGU_TRIP_${clientRequest.id}`,
       });
-
       if (paymentResult.status !== 'approved') {
         let rejectionReason = `Rechazo MP: ${paymentResult.status_detail || paymentResult.status}`;
         if (paymentResult.status_detail === 'cc_rejected_insufficient_amount') {
@@ -344,7 +336,6 @@ export const assignDriver = async (data: AssignDriverInput) => {
         }
         throw new AppError(rejectionReason, 400);
       }
-
       paymentId = paymentResult.id?.toString() || null;
       paymentStatus = 'PAID';
     } catch (error: any) {
@@ -356,7 +347,6 @@ export const assignDriver = async (data: AssignDriverInput) => {
       throw new AppError(errorMsg, 400);
     }
   }
-
   await prisma.clientRequests.update({
     where: { id: data.id },
     data: {
@@ -371,7 +361,6 @@ export const assignDriver = async (data: AssignDriverInput) => {
       payment_id: paymentId,
     },
   });
-
   return await getByClientRequest(data.id);
 };
 /* export const assignDriver = async (data: AssignDriverInput) => {
