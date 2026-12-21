@@ -301,21 +301,16 @@ export const assignDriver = async (
         try {
             let tokenToCharge = userCard.card_token;
             let customerId: string | undefined;
-
-            // Si la tarjeta está en la bóveda (mp_vault:customerId:cardId), generamos token fresco con CVV
             if (userCard.card_token.startsWith('mp_vault:')) {
                 const parts = userCard.card_token.split(':');
                 customerId = parts[1];
                 const permanentCardId = parts[2];
-
                 if (!permanentCardId) {
                     throw new AppError('La tarjeta guardada está incompleta. Por favor, eliminala y cargala de nuevo.', 400);
                 }
-
                 if (!data.cvv || data.cvv.trim().length < 3) {
                     throw new AppError('Ingresá el código de seguridad (CVV) de tu tarjeta para confirmar el pago.', 400);
                 }
-
                 tokenToCharge = await createCardTokenWithCvv(permanentCardId, data.cvv.trim());
             }
             let mpBrand = userCard.brand.toLowerCase();

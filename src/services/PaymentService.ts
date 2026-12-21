@@ -13,13 +13,11 @@ interface CardPaymentInput {
   description: string;
   customerId?: string;
 }
-
 export const createCardTokenWithCvv = async (cardId: string, securityCode: string): Promise<string> => {
   const accessToken = process.env.MP_ACCESS_TOKEN;
   if (!accessToken || !accessToken.trim().startsWith('APP_USR-')) {
     throw new Error('🚨 MP_ACCESS_TOKEN de producción no está configurado correctamente en Railway.');
   }
-
   try {
     const response = await axios.post(
       'https://api.mercadopago.com/v1/card_tokens',
@@ -34,11 +32,9 @@ export const createCardTokenWithCvv = async (cardId: string, securityCode: strin
         },
       }
     );
-
     if (!response.data?.id) {
       throw new Error('Mercado Pago no devolvió un token válido.');
     }
-
     return response.data.id.toString();
   } catch (error: any) {
     console.error('🚨 Error generando card_token con CVV:', error?.response?.data || error?.message);
@@ -49,7 +45,6 @@ export const createCardTokenWithCvv = async (cardId: string, securityCode: strin
     throw new Error(mpMsg);
   }
 };
-
 export const processCardPayment = async ({
   token,
   issuerId,
@@ -74,9 +69,7 @@ export const processCardPayment = async ({
     let mpPaymentMethodId = paymentMethodId.toLowerCase();
     if (mpPaymentMethodId === 'mastercard') mpPaymentMethodId = 'master';
     if (mpPaymentMethodId === 'card') mpPaymentMethodId = 'visa';
-
     const cleanDni = payerDni ? payerDni.replace(/\D/g, '') : '';
-
     const bodyData: Record<string, any> = {
       token,
       payment_method_id: mpPaymentMethodId,
@@ -107,6 +100,33 @@ export const processCardPayment = async ({
       error?.cause?.[0]?.description ||
       error?.message ||
       'No se pudo procesar la tarjeta';
+    throw new Error(detailMessage);
+  }
+};
+export const refundCardPayment = async (paymentId: string) => {
+  const accessToken = process.env.MP_ACCESS_TOKEN;
+  if (!accessToken || !accessToken.trim().startsWith('APP_USR-')) {
+    throw new Error('🚨 MP_ACCESS_TOKEN de producción no está configurado correctamente en Railway.');
+  }
+
+  try {
+    const response = await axios.post(
+      `https://api.mercadopago.com/v1/payments/${paymentId}/refunds`,
+      {},
+      {
+        headers: {
+          Authorization: `Bearer ${accessToken.trim()}`,
+          'Content-Type': 'application/json',
+        },
+      }
+    );
+    return response.data;
+  } catch (error: any) {
+    console.error('🚨 Error haciendo reembolso en Mercado Pago:', error?.response?.data || error?.message);
+    const detailMessage =
+      error?.response?.data?.cause?.[0]?.description ||
+      error?.response?.data?.message ||
+      'No se pudo reembolsar el pago.';
     throw new Error(detailMessage);
   }
 };
