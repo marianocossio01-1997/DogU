@@ -87,4 +87,34 @@ export const refundCardPayment = async (paymentId: string, amount?: number) => {
     console.error('🚨 Error ejecutando Refund en Mercado Pago:', e?.response?.data || e?.message);
     throw new Error(`Error en Mercado Pago Refund: ${JSON.stringify(e?.response?.data || e?.message)}`);
   }
-};    
+};  
+//------------->
+export const createCardTokenFromSavedCard = async (
+  cardId: string,
+  securityCode?: string
+): Promise<string> => {
+  const accessToken = process.env.MP_ACCESS_TOKEN;
+  if (!accessToken || !accessToken.trim().startsWith('APP_USR-')) {
+    throw new Error('🚨 MP_ACCESS_TOKEN de producción no está configurado correctamente en Railway.');
+  }
+  const body: Record<string, any> = {
+    card_id: cardId,
+  };
+  if (securityCode && securityCode.trim().length >= 3) {
+    body.security_code = securityCode.trim();
+  }
+  const response = await axios.post(
+    'https://api.mercadopago.com/v1/card_tokens',
+    body,
+    {
+      headers: {
+        Authorization: `Bearer ${accessToken.trim()}`,
+        'Content-Type': 'application/json',
+      },
+    }
+  );
+  if (!response.data?.id) {
+    throw new Error('No se pudo generar un nuevo token para la tarjeta guardada.');
+  }
+  return response.data.id;
+};  

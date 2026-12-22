@@ -12,7 +12,7 @@ import type {
 import type { ClientRequestStatus } from '../generated/prisma/enums.js';
 import { getIO } from '../sockets/socketHandler.js';
 import { cancelTrip } from './cancellation.service.js';
-import { processCardPayment } from './PaymentService.js';
+import { createCardTokenFromSavedCard, processCardPayment } from './PaymentService.js';
 
 const normalizeBigInt = (obj: any) => JSON.parse(
     JSON.stringify(obj, (_, value) => typeof value === 'bigint' ? Number(value) : value)
@@ -297,13 +297,29 @@ export const assignDriver = async (data: AssignDriverInput) => {
             let mpBrand = userCard.brand.toLowerCase();
             if (mpBrand === 'mastercard') mpBrand = 'master';
             if (mpBrand === 'card') mpBrand = 'visa';
+            const savedCardId = (userCard as any).mp_card_id || (userCard as any).card_id;
+            const freshToken = savedCardId
+            ? await createCardTokenFromSavedCard(savedCardId, (data as any).cvv)
+            : userCard.card_token;
+            const paymentResult = await processCardPayment({
+                token: freshToken,
+                paymentMethodId: mpBrand,
+                transactionAmount: totalFare,
+                payerEmail: clientRequest.client.email,
+                customerId: (userCard as any).mp_customer_id || (userCard as any).customer_id || undefined,
+                description: `Viaje DogU #${clientRequest.id}`,
+            });
+        /* try {
+            let mpBrand = userCard.brand.toLowerCase();
+            if (mpBrand === 'mastercard') mpBrand = 'master';
+            if (mpBrand === 'card') mpBrand = 'visa';
             const paymentResult = await processCardPayment({
                 token: userCard.card_token,
                 paymentMethodId: mpBrand,
                 transactionAmount: totalFare,
                 payerEmail: clientRequest.client.email,
                 description: `Viaje DogU #${clientRequest.id}`
-            });
+            }); */
             if (paymentResult.status !== 'approved') {
                 let rejectionReason = `Rechazo MP: ${paymentResult.status_detail || paymentResult.status}`;
                 if (paymentResult.status_detail === 'cc_rejected_insufficient_amount') {
