@@ -62,14 +62,9 @@ export class WithdrawalController {
       const result = await DriverWalletService.requestWithdrawal(withdrawalPayload);
       res.status(201).json({
         success: true,
-        message: 'Solicitud de retiro registrada. La transferencia se realizará en breve.',
-        data: result,
-      });
-      /* res.status(201).json({
-        success: true,
         message: 'Solicitud de retiro procesada y transferencia realizada con éxito.',
         data: result,
-      }); */
+      });
     } catch (error: any) {
       res.status(400).json({
         success: false,

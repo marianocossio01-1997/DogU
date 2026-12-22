@@ -66,7 +66,6 @@ export const initializaSocket = (server: Httpserver) => {
                 const channel = `message_received/${idClientRequest}`;
                 console.log(`💬 Retransmitiendo mensaje a '${channel}':`, message);
                 io.emit(channel, payload);
-
                 await prisma.chatMessage.create({
                     data: {
                         id_client_request: Number(idClientRequest),

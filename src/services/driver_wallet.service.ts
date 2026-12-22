@@ -203,98 +203,6 @@ export const requestWithdrawal = async (data: {
             });
         }
         if (!selectedCard && !wallet.cbu_cvu && !wallet.alias) {
-            selectedCard =
-            (await prisma.userCard.findFirst({
-                where: { id_user: targetDriverId, is_default: true }
-            })) ||
-            (await prisma.userCard.findFirst({
-                where: { id_user: targetDriverId }
-            }));
-        }
-        const targetCbuCvu = wallet.cbu_cvu?.trim() || '';
-        const targetAlias = wallet.alias?.trim() || '';
-        const targetAccount = targetCbuCvu || targetAlias;
-        if (!targetAccount && !selectedCard) {
-            throw new AppError('Debés configurar tu CBU, CVU o Alias antes de retirar ganancias.', 400);
-        }
-        const destinationLabel = targetAccount
-        ? (targetCbuCvu ? `CVU/CBU ${targetCbuCvu}` : `Alias ${targetAlias}`)
-        : `${selectedCard!.brand.toUpperCase()} •••• ${selectedCard!.last_4}`;
-        const manualRef = `RET_MANUAL_${Date.now()}`;
-        const newCalculatedBalance = Number((currentBalance - safeWithdrawAmount).toFixed(2));
-
-        const result = await prisma.$transaction(async (tx) => {
-            const updatedWallet = await tx.driverWallet.update({
-                where: { id_driver: targetDriverId },
-                data: {
-                    balance: newCalculatedBalance
-                }
-            });
-            const withdrawal = await tx.withdrawalRequest.create({
-                data: {
-                    id_driver_wallet: targetDriverId,
-                    id_card: selectedCard?.id ?? id_card ?? null,
-                    amount: safeWithdrawAmount,
-                    notes: notes
-                    ? `${notes} | Destino: ${destinationLabel} (Ref: ${manualRef})`
-                    : `Retiro manual pendiente a ${destinationLabel} (Ref: ${manualRef})`,
-                    status: WithdrawalStatus.PENDING
-                }
-            });
-            const transaction = await tx.walletTransaction.create({
-                data: {
-                    id_driver_wallet: targetDriverId,
-                    amount: -safeWithdrawAmount,
-                    type: TransactionType.WITHDRAWAL,
-                    description: `Retiro pendiente a ${destinationLabel} ($${safeWithdrawAmount.toFixed(2)})`
-                }
-            });
-            return {
-                new_balance: updatedWallet.balance,
-                withdrawal,
-                transaction
-            };
-        });
-        try {
-            getIO().emit(`wallet_updated/${targetDriverId}`, {
-                id_driver: targetDriverId,
-                new_balance: Number(result.new_balance)
-            });
-        } catch (socketErr) {
-            console.warn("⚠️ No se pudo emitir evento por Socket:", socketErr);
-        }
-        return result;
-    } catch (e: any) {
-        if (e instanceof AppError) throw e;
-        throw new AppError(`Error al procesar el retiro: ${e.message || e}`, 500);
-    }
-};
-/* export const requestWithdrawal = async (data: {
-    id_driver: number;
-    amount: number;
-    id_card?: number;
-    notes?: string;
-}) => {
-    try {
-        const { id_driver, amount, notes, id_card } = data;
-        const wallet = await getOrCreateWallet(id_driver);
-        const targetDriverId = wallet.id_driver;
-        const cleanAmount = Number(Number(amount).toFixed(2));
-        const currentBalance = Number(Number(wallet.balance).toFixed(2));
-        if (cleanAmount <= 0) {
-            throw new AppError('El monto a retirar debe ser mayor a $0.', 400);
-        }
-        if (currentBalance + 0.01 < cleanAmount) {
-            throw new AppError('Saldo insuficiente para realizar el retiro.', 400);
-        }
-        const safeWithdrawAmount = cleanAmount > currentBalance ? currentBalance : cleanAmount;
-        let selectedCard = null;
-        if (id_card) {
-            selectedCard = await prisma.userCard.findUnique({
-                where: { id: Number(id_card) }
-            });
-        }
-        if (!selectedCard && !wallet.cbu_cvu && !wallet.alias) {
             selectedCard = await prisma.userCard.findFirst({
                 where: { id_user: targetDriverId, is_default: true }
             }) || await prisma.userCard.findFirst({
@@ -427,7 +335,7 @@ export const requestWithdrawal = async (data: {
         if (e instanceof AppError) throw e;
         throw new AppError(`Error al procesar el retiro: ${e.message || e}`, 500);
     }
-}; */
+};
 export const getWithdrawalHistory = async (id_driver: number) => {
     try {
         const wallet = await getOrCreateWallet(id_driver);
