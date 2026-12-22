@@ -297,14 +297,12 @@ export const assignDriver = async (data: AssignDriverInput) => {
             let mpBrand = userCard.brand.toLowerCase();
             if (mpBrand === 'mastercard') mpBrand = 'master';
             if (mpBrand === 'card') mpBrand = 'visa';
-            const savedCardId = (userCard as any).mp_card_id || (userCard as any).card_id;
-            const customerId = (userCard as any).mp_customer_id || (userCard as any).customer_id || undefined;
+            const savedCardId = (userCard as any).mp_card_id || undefined;
+            const customerId = clientRequest.client.customer_id_mp || undefined;
             console.log('💳 userCard:', {
                 id: userCard.id,
-                mp_card_id: (userCard as any).mp_card_id,
-                card_id: (userCard as any).card_id,
-                savedCardId,
-                customerId,
+                mp_card_id: savedCardId,
+                customer_id_mp: customerId,
                 tieneCvv: Boolean((data as any).cvv),
             });
             const freshToken = savedCardId
@@ -316,7 +314,7 @@ export const assignDriver = async (data: AssignDriverInput) => {
                 paymentMethodId: mpBrand,
                 transactionAmount: totalFare,
                 payerEmail: clientRequest.client.email,
-                customerId,
+                ...(customerId ? { customerId } : {}),
                 description: `Viaje DogU #${clientRequest.id}`,
             });
             if (paymentResult.status !== 'approved') {

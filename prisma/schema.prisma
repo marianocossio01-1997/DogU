@@ -234,6 +234,7 @@ model UserCard {
   expiration_month Int
   expiration_year  Int
   card_token       String              @db.VarChar(255)
+  mp_card_id       String?             @db.VarChar(255)
   is_default       Boolean             @default(false)
   created_at       DateTime            @default(now())
   updated_at       DateTime            @updatedAt
