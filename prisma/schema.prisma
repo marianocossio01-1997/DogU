@@ -77,9 +77,9 @@ model CountryConfig {
 model PricingConfig {
   id                    Int           @id @default(autoincrement())
   id_country            Int
-  base_fare_usd         Float         @default(0.04)
+  base_fare_usd         Float         @default(0.01)
   km_value_usd          Float         @default(1)
-  min_value_usd         Float         @default(0.04)
+  min_value_usd         Float         @default(0.01)
   commission_rate       Float         @default(0.27)
   cancellation_fee_usd  Float         @default(0.5)
   cancellation_fee_rate Float         @default(0.17)
@@ -271,6 +271,5 @@ model VeterinaryPlace {
   isActive     Boolean  @default(true) @map("is_active")
   createdAt    DateTime @default(now()) @map("created_at")
   updatedAt    DateTime @updatedAt @map("updated_at")
-
   @@map("veterinary_places")
 }

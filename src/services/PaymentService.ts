@@ -88,7 +88,6 @@ export const refundCardPayment = async (paymentId: string, amount?: number) => {
     throw new Error(`Error en Mercado Pago Refund: ${JSON.stringify(e?.response?.data || e?.message)}`);
   }
 };  
-//------------->
 export const createCardTokenFromSavedCard = async (
   cardId: string,
   securityCode?: string
