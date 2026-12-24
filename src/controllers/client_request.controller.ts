@@ -107,6 +107,12 @@ export const getTimeAndDistance = async (req: Request, res: Response, next: Next
         const isRain = rawIsRain === 'true' || rawIsRain === '1';
         const rawIsEmergency = String(req.query.isEmergency ?? req.query.is_emergency ?? req.params.is_emergency ?? 'false').toLowerCase();
         const isEmergency = rawIsEmergency === 'true' || rawIsEmergency === '1';
+        const rawIsBusinessMode = String(req.query.isBusinessMode ?? req.query.is_business_mode ?? req.params.is_business_mode ?? 'false').toLowerCase();
+        const isBusinessMode = rawIsBusinessMode === 'true' || rawIsBusinessMode === '1';
+        const rawBusinessAnimalType = (req.query.businessAnimalType ?? req.query.business_animal_type ?? req.params.business_animal_type) as string | undefined;
+        const businessAnimalType = rawBusinessAnimalType ? rawBusinessAnimalType.trim().toUpperCase() : undefined;
+        const rawBusinessAnimalCount = req.query.businessAnimalCount ?? req.query.business_animal_count ?? req.params.business_animal_count;
+        const businessAnimalCount = rawBusinessAnimalCount ? Number(rawBusinessAnimalCount) : 0;
         if (isNaN(originLat) || isNaN(originLng) || isNaN(destinationLat) || isNaN(destinationLng)) {
             return res.status(400).json({ message: "Las coordenadas de origen y destino son requeridas y deben ser números válidos" });
         }
@@ -118,7 +124,10 @@ export const getTimeAndDistance = async (req: Request, res: Response, next: Next
             countryCode,
             petCount,
             isRain,
-            isEmergency
+            isEmergency,
+            isBusinessMode,
+            businessAnimalType,
+            businessAnimalCount
         );
         return res.status(200).json(data);
     } catch (error) {

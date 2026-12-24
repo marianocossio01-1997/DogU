@@ -190,6 +190,13 @@ export const initializaSocket = (server: Httpserver) => {
                     data?.destination_position?.y ??
                     0.0
                 );
+                const isBusinessMode = Boolean(data?.is_business_mode ?? data?.isBusinessMode ?? false);
+                const businessAnimalType = isBusinessMode
+                ? (data?.business_animal_type ?? data?.businessAnimalType ?? null)
+                : null;
+                const businessAnimalCount = isBusinessMode
+                ? Number(data?.business_animal_count ?? data?.businessAnimalCount ?? 0)
+                : 0;
                 const clientRequest = {
                     ...data,
                     "id": Number(idRequest),
@@ -200,6 +207,9 @@ export const initializaSocket = (server: Httpserver) => {
                     "is_night_fare": Boolean(data?.is_night_fare ?? data?.isNightFare ?? false),
                     "is_rain_fare": Boolean(data?.is_rain_fare ?? data?.isRainFare ?? false),
                     "is_emergency": Boolean(data?.is_emergency ?? data?.isEmergency ?? false),
+                    "is_business_mode": isBusinessMode,
+                    "business_animal_type": businessAnimalType,
+                    "business_animal_count": businessAnimalCount,
                     "client": updatedClient,
                     "client_image": finalImageUrl,
                     "clientImage": finalImageUrl,
@@ -218,6 +228,9 @@ export const initializaSocket = (server: Httpserver) => {
                     "pickup_position": { x: pickupLat, y: pickupLng, lat: pickupLat, lng: pickupLng },
                     "destination_position": { x: destLat, y: destLng, lat: destLat, lng: destLng }
                 };
+                console.log(
+                    `📍 Solicitud viaje #${idRequest} emitida por cliente #${idClient} (Mascotas: ${clientRequest.pet_count}, Noche: ${clientRequest.is_night_fare}, Lluvia: ${clientRequest.is_rain_fare}, Empresa: ${clientRequest.is_business_mode}, Animal: ${clientRequest.business_animal_type ?? 'N/A'} x${clientRequest.business_animal_count})`
+                );
                 console.log(`📍 Solicitud viaje #${idRequest} emitida por cliente #${idClient} (Mascotas: ${clientRequest.pet_count}, Noche: ${clientRequest.is_night_fare}, Lluvia: ${clientRequest.is_rain_fare})`);
                 if (!isNaN(pickupLat) && !isNaN(pickupLng) && pickupLat !== 0.0 && pickupLng !== 0.0) {
                     let notifiedCount = 0;
@@ -294,6 +307,9 @@ export const initializaSocket = (server: Httpserver) => {
                         data?.pickup_lng ??
                         data?.pickupLng ?? 0.0
                     );
+                    const isBusinessMode = Boolean(reqAny?.is_business_mode ?? false);
+                    const businessAnimalType = isBusinessMode ? (reqAny?.business_animal_type ?? null) : null;
+                    const businessAnimalCount = isBusinessMode ? Number(reqAny?.business_animal_count ?? 0) : 0;
                     const payload = {
                         ...requestDb,
                         id: requestDb.id,
@@ -303,6 +319,9 @@ export const initializaSocket = (server: Httpserver) => {
                         is_night_fare: Boolean(reqAny?.is_night_fare ?? false),
                         is_rain_fare: Boolean(reqAny?.is_rain_fare ?? false),
                         is_emergency: Boolean(reqAny?.is_emergency ?? false),
+                        is_business_mode: isBusinessMode,
+                        business_animal_type: businessAnimalType,
+                        business_animal_count: businessAnimalCount,
                         client: clientData ? {
                             ...clientData,
                             image: finalImageUrl

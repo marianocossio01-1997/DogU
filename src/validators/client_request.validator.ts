@@ -13,6 +13,9 @@ export const createClientRequestSchema = z.object({
     is_night_fare: z.boolean().optional().default(false),
     is_rain_fare: z.boolean().optional().default(false),
     is_emergency: z.boolean().optional().default(false),
+    is_business_mode: z.boolean().optional().default(false),
+    business_animal_type: z.enum(["COW", "BULL", "PIG", "HORSE", "CHICKEN"]).nullable().optional(),
+    business_animal_count: z.coerce.number().int().min(0).optional().default(0),
 });
 export const assingDriverSchema = z.object({
     id: z.coerce.number().refine((val) => val > 0, { message: "El id de la solicitud es obligatorio" }),

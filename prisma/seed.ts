@@ -2,10 +2,16 @@ declare const process: any;
 import { PrismaClient } from '@prisma/client';
 
 const prisma = new PrismaClient();
-const DEFAULT_NIGHT_SURGE = 0.15; 
-const DEFAULT_RAIN_SURGE = 0.20; 
-const DEFAULT_TWO_PETS_SURGE = 0.20; 
-const DEFAULT_EMERGENCY_SURGE = 0.20; 
+const DEFAULT_NIGHT_SURGE = 0.15;
+const DEFAULT_RAIN_SURGE = 0.20;
+const DEFAULT_TWO_PETS_SURGE = 0.20;
+const DEFAULT_EMERGENCY_SURGE = 0.20;
+const DEFAULT_COW_SURGE = 0.30;
+const DEFAULT_BULL_SURGE = 0.30;
+const DEFAULT_PIG_SURGE = 0.30;
+const DEFAULT_HORSE_SURGE = 0.30;
+const DEFAULT_CHICKEN_SURGE = 0.30;
+const DEFAULT_BUSINESS_EXTRA_ANIMAL = 0.05;
 const countriesData = [
   // ─── AMÉRICA DEL SUR ────────────────────
   { country_code: 'AR', country_name: 'Argentina', currency_code: 'ARS', currency_symbol: '$', exchange_rate: 200.0, base_fare_usd: 0.01, km_value_usd: 1, min_value_usd: 0.01 },
@@ -106,6 +112,12 @@ async function main() {
           rain_surge_rate: DEFAULT_RAIN_SURGE,
           two_pets_surge_rate: DEFAULT_TWO_PETS_SURGE,
           emergency_surge_rate: DEFAULT_EMERGENCY_SURGE,
+          cow_surge_rate: DEFAULT_COW_SURGE,
+          bull_surge_rate: DEFAULT_BULL_SURGE,
+          pig_surge_rate: DEFAULT_PIG_SURGE,
+          horse_surge_rate: DEFAULT_HORSE_SURGE,
+          chicken_surge_rate: DEFAULT_CHICKEN_SURGE,
+          business_extra_animal_rate: DEFAULT_BUSINESS_EXTRA_ANIMAL,
         },
       });
     } else {
@@ -119,6 +131,12 @@ async function main() {
           rain_surge_rate: DEFAULT_RAIN_SURGE,
           two_pets_surge_rate: DEFAULT_TWO_PETS_SURGE,
           emergency_surge_rate: DEFAULT_EMERGENCY_SURGE,
+          cow_surge_rate: DEFAULT_COW_SURGE,
+          bull_surge_rate: DEFAULT_BULL_SURGE,
+          pig_surge_rate: DEFAULT_PIG_SURGE,
+          horse_surge_rate: DEFAULT_HORSE_SURGE,
+          chicken_surge_rate: DEFAULT_CHICKEN_SURGE,
+          business_extra_animal_rate: DEFAULT_BUSINESS_EXTRA_ANIMAL,
         },
       });
     }
@@ -133,4 +151,4 @@ main()
   })
   .finally(async () => {
     await prisma.$disconnect();
-});
+  });

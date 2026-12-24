@@ -75,22 +75,35 @@ model CountryConfig {
   @@map("country_configs")
 }
 model PricingConfig {
-  id                    Int           @id @default(autoincrement())
-  id_country            Int
-  base_fare_usd         Float         @default(0.01)
-  km_value_usd          Float         @default(1)
-  min_value_usd         Float         @default(0.01)
-  commission_rate       Float         @default(0.27)
-  cancellation_fee_usd  Float         @default(0.5)
-  cancellation_fee_rate Float         @default(0.17)
-  night_surge_rate      Float         @default(0.15)
-  rain_surge_rate       Float         @default(0.20)
-  two_pets_surge_rate   Float         @default(0.20)
-  emergency_surge_rate  Float         @default(0.20)
-  country               CountryConfig @relation(fields: [id_country], references: [id], onDelete: Cascade, onUpdate: Cascade)
-  created_at            DateTime      @default(now())
-  updated_at            DateTime      @updatedAt
+  id                         Int           @id @default(autoincrement())
+  id_country                 Int
+  base_fare_usd              Float         @default(0.01)
+  km_value_usd               Float         @default(1)
+  min_value_usd              Float         @default(0.01)
+  commission_rate            Float         @default(0.27)
+  cancellation_fee_usd       Float         @default(0.5)
+  cancellation_fee_rate      Float         @default(0.17)
+  night_surge_rate           Float         @default(0.15)
+  rain_surge_rate            Float         @default(0.20)
+  two_pets_surge_rate        Float         @default(0.20)
+  emergency_surge_rate       Float         @default(0.20)
+  cow_surge_rate             Float         @default(0.30)
+  bull_surge_rate            Float         @default(0.30)
+  pig_surge_rate             Float         @default(0.30)
+  horse_surge_rate           Float         @default(0.30)
+  chicken_surge_rate         Float         @default(0.30)
+  business_extra_animal_rate Float         @default(0.05)
+  country                    CountryConfig @relation(fields: [id_country], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  created_at                 DateTime      @default(now())
+  updated_at                 DateTime      @updatedAt
   @@map("pricing_configs")
+}
+enum FarmAnimalType {
+  COW
+  BULL
+  PIG
+  HORSE
+  CHICKEN
 }
 enum PaymentMethod {
   CASH
@@ -131,6 +144,9 @@ model ClientRequests {
   is_night_fare           Boolean             @default(false)
   is_rain_fare            Boolean             @default(false)
   is_emergency            Boolean             @default(false)
+  is_business_mode        Boolean             @default(false)
+  business_animal_type    FarmAnimalType?
+  business_animal_count   Int                 @default(0)
   payment_method          PaymentMethod       @default(CASH)
   payment_status          PaymentStatus       @default(PENDING)
   payment_id              String?             @db.VarChar(255)

@@ -128,6 +128,9 @@ export const getByClientRequestCreated = async (id: number) => {
             CR.is_night_fare,
             CR.is_rain_fare,
             CR.is_emergency,
+            CR.is_business_mode,
+            CR.business_animal_type,
+            CR.business_animal_count,
             CR.payment_method,
             CR.payment_status,
             CR.pickup_description,
@@ -188,6 +191,9 @@ export const getByClientRequest = async (id: number) => {
             CR.is_night_fare,
             CR.is_rain_fare,
             CR.is_emergency,
+            CR.is_business_mode,
+            CR.business_animal_type,
+            CR.business_animal_count,
             CR.payment_method,
             CR.payment_status,
             CR.pickup_description,
@@ -430,7 +436,10 @@ export const getTimeAndDistance = async (
     countryCode?: string,
     petCount: number = 1,
     isRain: boolean = false,
-    isEmergency: boolean = false
+    isEmergency: boolean = false,
+    isBusinessMode: boolean = false,
+    businessAnimalType?: string,
+    businessAnimalCount: number = 0
 ) => {
     const apikey = process.env.GOOGLE_MAPS_API_KEY;
     if (!apikey) {
@@ -482,14 +491,20 @@ export const getTimeAndDistance = async (
             include: { pricing_configs: true }
         });
     }
-   const pricing = countryConfig?.pricing_configs?.[0] || {
+    const pricing = countryConfig?.pricing_configs?.[0] || {
         base_fare_usd: 0.01,
         km_value_usd: 1,
         min_value_usd: 0.01,
         night_surge_rate: 0.15,
         rain_surge_rate: 0.20,
         two_pets_surge_rate: 0.20,
-        emergency_surge_rate: 0.20
+        emergency_surge_rate: 0.20,
+        cow_surge_rate: 0.30,
+        bull_surge_rate: 0.30,
+        pig_surge_rate: 0.30,
+        horse_surge_rate: 0.30,
+        chicken_surge_rate: 0.30,
+        business_extra_animal_rate: 0.05
     };
     const exchangeRate = countryConfig?.exchange_rate ?? 1.0;
     const currencyCode = countryConfig?.currency_code ?? 'USD';
@@ -501,8 +516,23 @@ export const getTimeAndDistance = async (
     let surgeMultiplier = 1.0;
     if (isNight) surgeMultiplier += (pricing.night_surge_rate ?? 0.15);
     if (isRain) surgeMultiplier += (pricing.rain_surge_rate ?? 0.20);
-    if (petCount >= 2) surgeMultiplier += (pricing.two_pets_surge_rate ?? 0.20);
     if (isEmergency) surgeMultiplier += (pricing.emergency_surge_rate ?? 0.20);
+    if (isBusinessMode && businessAnimalCount > 0) {
+        const normalizedType = businessAnimalType?.trim().toUpperCase();
+        const animalSurgeMap: Record<string, number> = {
+            COW: pricing.cow_surge_rate ?? 0.30,
+            BULL: pricing.bull_surge_rate ?? 0.30,
+            PIG: pricing.pig_surge_rate ?? 0.30,
+            HORSE: pricing.horse_surge_rate ?? 0.30,
+            CHICKEN: pricing.chicken_surge_rate ?? 0.30,
+        };
+        const baseBusinessSurge = normalizedType ? (animalSurgeMap[normalizedType] ?? 0.30) : 0.30;
+        const extraAnimals = Math.max(0, businessAnimalCount - 1);
+        const extraRate = pricing.business_extra_animal_rate ?? 0.05;
+        surgeMultiplier += baseBusinessSurge + (extraAnimals * extraRate);
+    } else if (petCount >= 2) {
+        surgeMultiplier += (pricing.two_pets_surge_rate ?? 0.20);
+    }
     const totalUsd = baseUsd * surgeMultiplier;
     const recommendedValueLocal = Math.round(totalUsd * exchangeRate);
     return {
@@ -517,6 +547,9 @@ export const getTimeAndDistance = async (
         is_rain_fare: isRain,
         is_emergency: isEmergency,
         pet_count: petCount,
+        is_business_mode: isBusinessMode,
+        business_animal_type: isBusinessMode ? (businessAnimalType?.trim().toUpperCase() ?? null) : null,
+        business_animal_count: isBusinessMode ? businessAnimalCount : 0,
         origin_addresses: body.origin_addresses?.[0] ?? 'Origen',
         destination_addresses: body.destination_addresses?.[0] ?? 'Destino',
     };
@@ -535,6 +568,9 @@ export const getNearbyClientRequests = async (driverLat: number, driverLng: numb
                 CR.is_night_fare,
                 CR.is_rain_fare,
                 CR.is_emergency,
+                CR.is_business_mode,
+                CR.business_animal_type,
+                CR.business_animal_count,
                 CR.payment_method,
                 CR.payment_status,
                 CR.pickup_description,
@@ -634,6 +670,9 @@ export const getByClientAssigned = async (id_client: number) => {
             CR.is_night_fare,
             CR.is_rain_fare,
             CR.is_emergency,
+            CR.is_business_mode,
+            CR.business_animal_type,
+            CR.business_animal_count,
             CR.payment_method,
             CR.payment_status,
             CR.pickup_description,
@@ -723,6 +762,9 @@ export const getByDriverAssigned = async (id_driver_assigned: number) => {
             CR.is_night_fare,
             CR.is_rain_fare,
             CR.is_emergency,
+            CR.is_business_mode,
+            CR.business_animal_type,
+            CR.business_animal_count,
             CR.payment_method,
             CR.payment_status,
             CR.pickup_description,
